@@ -1,0 +1,3 @@
+# Perfil por defecto antes de que el hook de arranque aplique el elegido
+DEB4ME_PROFILE=estandar
+TERMINAL=alacritty

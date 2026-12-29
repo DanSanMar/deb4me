@@ -1,0 +1,72 @@
+# Deb4me — núcleo común (ambos perfiles)
+# Base live y kernel
+live-boot
+live-config
+live-config-systemd
+user-setup
+linux-image-amd64
+systemd
+systemd-sysv
+locales
+keyboard-configuration
+console-setup
+ca-certificates
+
+# Servicio de red (gestión por texto: nmcli / nmtui, sin nm-applet)
+network-manager
+wpasupplicant
+
+# X11 mínimo (sin Wayland, sin compositor)
+xserver-xorg
+lightdm-gtk-greeter
+xserver-xorg-core
+xserver-xorg-video-modesetting
+xserver-xorg-video-fbdev
+xserver-xorg-video-vesa
+xserver-xorg-input-libinput
+x11-xserver-utils
+xfonts-base
+fonts-dejavu-core
+xauth
+
+# Sesión i3
+lightdm
+i3
+i3status
+dmenu
+rofi
+i3lock
+xss-lock
+xterm
+xclip
+
+# Terminal y herramientas de usuario
+zsh
+starship
+micro
+ranger
+fzf
+zoxide
+eza
+bat
+tmux
+alsa-utils
+w3m
+
+# Administración e instalador de texto
+sudo
+less
+curl
+git
+debootstrap
+gpgv
+debian-archive-keyring
+dosfstools
+parted
+initramfs-tools
+
+# GRUB dentro del ISO vivo: el instalador lo usa para BIOS + UEFI en el disco destino
+grub-common
+grub2-common
+grub-efi-amd64-bin
+grub-pc-bin

@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# stk — Wrapper de Deb4me: acceso a Entorno (atajos, guías, bienvenida, perfil)
+#       y delegación a STK sin parchear.
+# Uso: stk              menú Entorno
+#      stk --directo     abre STK directamente
+#      stk --stk         abre STK directamente (alias)
+#      stk --atajos      abre atajos
+
+unset NO_COLOR
+FZF_COLORES="${FZF_COLORES:-border:#ff5555,pointer:#92ff92,header:#5fb2ff,label:#5fb2ff,prompt:#5fb2ff,marker:#92ff92,fg+:-1:bold,bg+:236,hl:-1:underline,hl+:-1:bold:underline}"
+ATAJO_ON="$(printf '\033[1;93m')"
+ATAJO_OFF="$(printf '\033[0m')"
+STK_DIR="${STK_DIR:-/usr/local/share/deb4me/stk}"
+STK_SH="${STK_DIR}/stk.sh"
+
+if [ ! -f "$STK_SH" ] && [ -f "$HOME/STK/stk.sh" ]; then
+    STK_DIR="$HOME/STK"
+    STK_SH="${STK_DIR}/stk.sh"
+fi
+
+abrir_stk() {
+    if [ ! -f "$STK_SH" ]; then
+        printf '[stk] No encuentro %s\n' "$STK_SH" >&2
+        return 1
+    fi
+    exec sudo bash "$STK_SH"
+}
+
+menu_entorno() {
+    local sel
+    local opciones
+    opciones=$(cat <<EOF
+1. ${ATAJO_ON}▶ Abrir STK${ATAJO_OFF} · gestor general del sistema (sudo)
+2. ${ATAJO_ON}Atajos${ATAJO_OFF} · buscar y ejecutar cualquier tecla (fzf)
+3. ${ATAJO_ON}Guía de iniciación${ATAJO_OFF} · bienvenida --force
+4. ${ATAJO_ON}Guías del sistema${ATAJO_OFF} · abrir documentación
+5. ${ATAJO_ON}Cambiar perfil${ATAJO_OFF} · Mínimo / Estándar
+6. ${ATAJO_ON}Replicar en otra Debian${ATAJO_OFF} · instalar esta configuración
+7. ${ATAJO_ON}Extras opcionales${ATAJO_OFF} · Thunar, Firefox, Geany (bajo demanda)
+8. ${ATAJO_ON}↩ Salir${ATAJO_OFF}
+EOF
+)
+    sel=$(printf '%s\n' "$opciones" | fzf --ansi --reverse --height=12 \
+        --border=rounded --margin=1,0,0,0 --prompt='Deb4me / STK > ' \
+        --header="STK: $STK_DIR · Esc: salir" \
+        --color="$FZF_COLORES" --no-multi) || return 0
+    case "${sel%%.*}" in
+        1) abrir_stk ;;
+        2) exec atajos ;;
+        3) exec bienvenida --force ;;
+        4) exec deb4me-guias ;;
+        5) exec deb4me-perfil ;;
+        6) exec sudo deb4me-replicar --perfil estandar ;;
+        7) exec deb4me-extras ;;
+        *) return 0 ;;
+    esac
+}
+
+case "${1:-}" in
+    --directo|--stk) abrir_stk ;;
+    --atajos)        exec atajos ;;
+    -h|--help)
+        cat <<EOF
+stk — acceso a STK y al entorno Deb4me
+
+  stk              menú Entorno (atajos, guías, perfil) y luego STK
+  stk --directo    abre STK directamente
+  stk --atajos     abre el gestor de atajos
+EOF
+        ;;
+    *) menu_entorno ;;
+esac

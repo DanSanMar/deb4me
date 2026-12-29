@@ -1,0 +1,612 @@
+#!/usr/bin/env bash
+# deb4me-instalar — instalador de texto de Deb4me al disco (sin Calamares/Qt)
+#
+# Modos:
+#   deb4me-instalar
+#       Asistente interactivo: idioma, teclado, red, disco, perfil, usuario y
+#       contraseña; pide confirmación YES antes de borrar el disco.
+#   sudo deb4me-instalar --ejecutar /dev/sdX
+#       Instala en el disco indicado (pregunta lo que falte).
+#   sudo deb4me-instalar --dry-run /dev/sdX
+#       Solo muestra el plan; no modifica nada.
+#   sudo deb4me-instalar --ejecutar /dev/sdX --usuario NOMBRE --password CLAVE \
+#                        --perfil minimo|estandar [--lang es|en] [--kbd es|us]
+#       Instalación no interactiva (además pide YES).
+
+set -euo pipefail
+
+DISCO=""
+MODO_WIZARD=0
+EJECUTAR=0
+DRY_RUN=0
+USUARIO=""
+PASSWORD=""
+PERFIL="estandar"
+LANG_CODE=""
+KBD=""
+USUARIO_SET=0
+PASSWORD_SET=0
+PERFIL_SET=0
+
+FZF_COLORES="${FZF_COLORES:-border:#ff5555,pointer:#92ff92,header:#5fb2ff,label:#5fb2ff,prompt:#5fb2ff,marker:#92ff92,fg+:-1:bold,bg+:236,hl:-1:underline,hl+:-1:bold:underline}"
+
+msg()  { printf '[instalar] %s\n' "$*"; }
+err()  { printf '[instalar] ERROR: %s\n' "$*" >&2; }
+
+ayuda() {
+    cat <<'EOF'
+deb4me-instalar — instala Deb4me en un disco (modo texto, GPT BIOS+UEFI)
+
+Uso:
+  sudo deb4me-instalar                       Asistente interactivo completo
+  sudo deb4me-instalar --dry-run /dev/sdX    Muestra el plan (no modifica nada)
+  sudo deb4me-instalar --ejecutar /dev/sdX   Instala en /dev/sdX
+
+Opciones:
+  --ejecutar           Realiza la instalación (con disco; pide YES para confirmar)
+  --dry-run            Solo muestra el plan (con disco es el modo por defecto)
+  --usuario NOMBRE     Nombre de usuario a crear (por defecto: preguntar)
+  --password CLAVE     Contraseña del usuario (por defecto: preguntar)
+  --perfil PERFIL      estandar (por defecto) o minimo
+  --lang CODIGO        Código de idioma (es, en u otro xx_XX.UTF-8)
+  --kbd DISTRIB        Distribución de teclado (es, us, fr, de, pt...)
+  -h, --help           Muestra esta ayuda
+
+Crea 3 particiones GPT: BIOS Boot 1M + EFI 512M + raíz ext4.
+Formatea y borra el disco indicado. No toca Samba.
+EOF
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --ejecutar) EJECUTAR=1; shift ;;
+        --dry-run)  DRY_RUN=1; shift ;;
+        --usuario)  USUARIO="${2:-}"; USUARIO_SET=1; shift 2 ;;
+        --password) PASSWORD="${2:-}"; PASSWORD_SET=1; shift 2 ;;
+        --perfil)   PERFIL="${2:-}"; PERFIL_SET=1; shift 2 ;;
+        --lang)     LANG_CODE="${2:-}"; shift 2 ;;
+        --kbd)      KBD="${2:-}"; shift 2 ;;
+        -h|--help)  ayuda; exit 0 ;;
+        /dev/*)     DISCO="$1"; shift ;;
+        *) err "Argumento desconocido: $1"; exit 2 ;;
+    esac
+done
+
+[ "$(id -u)" -eq 0 ] || { err 'Necesita root. Usa: sudo deb4me-instalar'; exit 1; }
+case "$PERFIL" in minimo|estandar) ;; *) err "Perfil inválido: $PERFIL"; exit 2 ;; esac
+
+if [ -z "$DISCO" ]; then
+    if [ "$DRY_RUN" -eq 1 ]; then
+        err 'Para --dry-run indica un disco: deb4me-instalar --dry-run /dev/sdX'
+        exit 2
+    fi
+    MODO_WIZARD=1
+    EJECUTAR=1
+else
+    [ -b "$DISCO" ] || { err "$DISCO no es un dispositivo de bloques"; exit 2; }
+    if [ "$DRY_RUN" -eq 0 ] && [ "$EJECUTAR" -eq 0 ]; then
+        DRY_RUN=1
+    fi
+fi
+
+# ---------- Utilidades interactivas ----------
+
+hay_internet() {
+    ping -c 1 -W 2 1.1.1.1 >/dev/null 2>&1 || getent hosts deb.debian.org >/dev/null 2>&1
+}
+
+elegir_idioma_teclado() {
+    printf '\n=== Idioma y teclado ===\n'
+    printf '1) Español (es_ES.UTF-8, teclado es)\n'
+    printf '2) English (en_US.UTF-8, teclado us)\n'
+    printf '3) Otro idioma\n'
+    local op kbd_def lang_def
+    read -r -p 'Elige idioma [1]: ' op || true
+    case "$op" in
+        2) lang_def='en_US.UTF-8'; kbd_def='us' ;;
+        3)
+            read -r -p 'Código de idioma (p. ej. fr_FR.UTF-8): ' lang_def || true
+            [ -n "$lang_def" ] || lang_def='es_ES.UTF-8'
+            kbd_def='es'
+            ;;
+        *) lang_def='es_ES.UTF-8'; kbd_def='es' ;;
+    esac
+    [ -n "${LANG_CODE:-}" ] || LANG_CODE="$lang_def"
+    read -r -p "Distribución de teclado [es/us/fr/de/pt] (por defecto $kbd_def): " k || true
+    KBD="${KBD:-${k:-$kbd_def}}"
+    case "$KBD" in
+        [a-z][a-z]) ;;
+        *) KBD="$kbd_def" ;;
+    esac
+    command -v loadkeys >/dev/null 2>&1 && loadkeys "$KBD" 2>/dev/null || true
+    msg "Idioma: $LANG_CODE · Teclado: $KBD"
+}
+
+configurar_red() {
+    printf '\n=== Red ===\n'
+    if ! command -v nmcli >/dev/null 2>&1; then
+        printf 'NetworkManager (nmcli) no está disponible; se omitirá la configuración de red.\n'
+        return 0
+    fi
+    systemctl start NetworkManager 2>/dev/null || true
+    sleep 1
+    nmcli -f DEVICE,TYPE,STATE,CONNECTION dev status 2>/dev/null || true
+
+    if hay_internet; then
+        printf '\nYa hay conexión a Internet.\n'
+        local resp
+        read -r -p '¿Configurar WiFi de todos modos? [s/N]: ' resp || true
+        case "$resp" in s|S) ;; *) return 0 ;; esac
+    fi
+
+    local wifi_dev eth_dev redes sel ssid clave intento
+    wifi_dev="$(nmcli -t -f DEVICE,TYPE dev 2>/dev/null | awk -F: '$2=="wifi"{print $1; exit}')"
+
+    if [ -z "$wifi_dev" ]; then
+        printf 'No se detecta interfaz WiFi. Intentando conectar por cable (Ethernet)...\n'
+        while read -r eth_dev; do
+            [ -n "$eth_dev" ] && nmcli device connect "$eth_dev" >/dev/null 2>&1 || true
+        done < <(nmcli -t -f DEVICE,TYPE dev 2>/dev/null | awk -F: '$2=="ethernet"{print $1}')
+        sleep 3
+        if hay_internet; then
+            msg 'Conexión por cable establecida.'
+        else
+            err 'Sin conexión a Internet. Conecta un cable o usa un adaptador WiFi.'
+        fi
+        return 0
+    fi
+
+    printf 'Interfaz WiFi: %s\n' "$wifi_dev"
+    nmcli radio wifi on >/dev/null 2>&1 || true
+    for intento in 1 2 3; do
+        printf 'Buscando redes WiFi...\n'
+        nmcli dev wifi rescan ifname "$wifi_dev" >/dev/null 2>&1 || true
+        sleep 2
+        redes="$(nmcli -t -f IN-USE,SSID,SIGNAL,SECURITY dev wifi list ifname "$wifi_dev" 2>/dev/null \
+            | awk -F: 'NF>=4 && $2!="" {printf "%s%s │ %s%% │ %s\n", ($1=="*"?"* ":""), $2, $3, ($4=="--"?"abierta":$4)}' \
+            | sort -u)"
+        if [ -n "$redes" ]; then break; fi
+        printf 'No se han encontrado redes todavía.\n'
+    done
+    if [ -z "$redes" ]; then
+        err 'No se han encontrado redes WiFi.'
+        return 0
+    fi
+
+    if command -v fzf >/dev/null 2>&1; then
+        sel="$(printf '%s\n' "$redes" | fzf --ansi --reverse --height='60%' --border=rounded \
+            --prompt='WiFi > ' --header='Elige red · Esc: cancelar' \
+            --color="$FZF_COLORES" --no-multi)" || { msg 'Cancelado.'; return 0; }
+    else
+        printf '%s\n' "$redes" | nl -ba
+        read -r -p 'Número de red: ' n || true
+        sel="$(printf '%s\n' "$redes" | sed -n "${n}p")"
+    fi
+
+    ssid="$(printf '%s' "$sel" | sed -E 's/^\* //; s/ │.*$//')"
+    [ -n "$ssid" ] || { err 'No se ha elegido ninguna red.'; return 1; }
+
+    if printf '%s' "$sel" | grep -q 'abierta'; then
+        clave=""
+    else
+        read -rs -p "Contraseña de '$ssid': " clave || true
+        printf '\n'
+    fi
+
+    printf 'Conectando a %s...\n' "$ssid"
+    if [ -n "$clave" ]; then
+        nmcli dev wifi connect "$ssid" password "$clave" ifname "$wifi_dev" || {
+            err 'No se pudo conectar. Revisa la contraseña.'
+            return 1
+        }
+    else
+        nmcli dev wifi connect "$ssid" ifname "$wifi_dev" || {
+            err 'No se pudo conectar.'
+            return 1
+        }
+    fi
+
+    sleep 2
+    if hay_internet; then
+        msg "Conectado a $ssid con Internet."
+    else
+        err 'Conectado a la red pero sin Internet; revisa la contraseña o el router.'
+    fi
+}
+
+elegir_disco() {
+    printf '\n=== Disco de instalación ===\n'
+    local live_disk="" src back i n
+    src="$(findmnt -no SOURCE /run/live/medium 2>/dev/null | head -1 || true)"
+    # Si live-boot montó la ISO con un loop, resolver el disco que contiene el archivo
+    case "$src" in
+        /dev/loop*)
+            back="$(losetup -nO BACK-FILE "$src" 2>/dev/null | head -1 || true)"
+            if [ -n "$back" ]; then
+                src="$(findmnt -T "$back" -no SOURCE 2>/dev/null | head -1 || true)"
+            fi
+            ;;
+    esac
+    if [ -n "$src" ] && [ -b "$src" ]; then
+        live_disk="$(lsblk -no PKNAME "$src" 2>/dev/null | head -1 || true)"
+        [ -n "$live_disk" ] || live_disk="${src#/dev/}"
+    fi
+
+    local discos=()
+    while read -r name size; do
+        [ -n "$name" ] || continue
+        local corto="${name#/dev/}"
+        if [ -n "$live_disk" ] && [ "$corto" = "$live_disk" ]; then
+            printf '  (se omite %s: es el medio de arranque vivo)\n' "$name"
+            continue
+        fi
+        discos+=("$name ($size)")
+    done < <(lsblk -dpno NAME,SIZE,TYPE 2>/dev/null | awk '$3=="disk"{print $1, $2}')
+
+    if [ "${#discos[@]}" -eq 0 ]; then
+        err 'No se encontró ningún disco disponible para instalar.'
+        exit 1
+    fi
+
+    printf 'Discos detectados:\n'
+    for i in "${!discos[@]}"; do
+        printf '  %d) %s\n' "$((i+1))" "${discos[$i]}"
+    done
+
+    n=1
+    if [ "${#discos[@]}" -gt 1 ]; then
+        read -r -p "Elige disco [1-${#discos[@]}] (por defecto 1): " n || true
+        n="${n:-1}"
+    fi
+    case "$n" in ''|*[!0-9]*) n=1 ;; esac
+    [ "$n" -ge 1 ] && [ "$n" -le "${#discos[@]}" ] || n=1
+    DISCO="${discos[$((n-1))]%% *}"
+    DISCO="${DISCO%% *}"
+    msg "Disco elegido: $DISCO"
+}
+
+elegir_perfil() {
+    printf '\n=== Perfil ===\n'
+    printf '1) Estándar liviano (alacritty + PulseAudio + NetworkManager)\n'
+    printf '2) Mínimo (equipos antiguos: xterm + ALSA)\n'
+    local op
+    read -r -p 'Elige perfil [1]: ' op || true
+    case "$op" in
+        2) PERFIL="minimo" ;;
+        *) PERFIL="estandar" ;;
+    esac
+    msg "Perfil: $PERFIL"
+}
+
+pedir_usuario() {
+    local u
+    while true; do
+        read -r -p 'Nombre de usuario [deb4me]: ' u || { printf '\n'; err 'Entrada cancelada.'; exit 1; }
+        u="${u:-deb4me}"
+        case "$u" in
+            root|*[!a-z0-9_-]*|'') printf 'Nombre inválido (minúsculas, números, _ o -).\n' ;;
+            [0-9_-]*) printf 'Debe empezar por letra.\n' ;;
+            *) USUARIO="$u"; USUARIO_SET=1; break ;;
+        esac
+    done
+}
+
+pedir_password() {
+    local p1 p2
+    while true; do
+        read -rs -p "Contraseña para $USUARIO: " p1 || { printf '\n'; err 'Entrada cancelada.'; exit 1; }
+        printf '\n'
+        read -rs -p 'Repite la contraseña: ' p2 || { printf '\n'; err 'Entrada cancelada.'; exit 1; }
+        printf '\n'
+        if [ -n "$p1" ] && [ "$p1" = "$p2" ]; then
+            PASSWORD="$p1"
+            PASSWORD_SET=1
+            break
+        fi
+        printf 'La contraseña está vacía o no coincide. Inténtalo de nuevo.\n'
+    done
+}
+
+# ---------- Plan (simulación) ----------
+
+if [ "$DRY_RUN" -eq 1 ]; then
+    echo '=== Plan de instalación de Deb4me (SIMULACIÓN) ==='
+    echo "  Disco:   $DISCO"
+    echo "  Perfil:  $PERFIL"
+    echo "  Usuario: ${USUARIO:-(se pregunta al instalar)}"
+    echo '  1. Tabla GPT: BIOS Boot 1M + EFI 512M + raíz ext4'
+    echo '  2. debootstrap trixie en /mnt/deb4me-target'
+    echo '  3. Copiar /usr/local/share/deb4me, /etc/skel y aplicar perfil'
+    echo '  4. Instalar paquetes del perfil + GRUB (BIOS+UEFI)'
+    echo '  5. Escribir locale/teclado, red, usuario, contraseña y autologin'
+    printf '\nSimulación completada. Nada se ha modificado.\n'
+    printf 'Para instalar de verdad: sudo deb4me-instalar --ejecutar %s\n' "$DISCO"
+    exit 0
+fi
+
+# ---------- Asistente interactivo (sin disco) ----------
+
+if [ "$MODO_WIZARD" -eq 1 ]; then
+    clear 2>/dev/null || true
+    printf '==========================================\n'
+    printf '   Instalador de Deb4me — asistente\n'
+    printf '==========================================\n'
+    if [ -z "${LANG_CODE:-}" ] || [ -z "${KBD:-}" ]; then
+        elegir_idioma_teclado
+    fi
+    configurar_red || true
+    [ "$PERFIL_SET" -eq 1 ] || elegir_perfil
+    elegir_disco
+else
+    # Instalación con disco indicado: completar valores por defecto
+    [ -n "${LANG_CODE:-}" ] || LANG_CODE='es_ES.UTF-8'
+    [ -n "${KBD:-}" ] || KBD='es'
+fi
+
+# Completar valores que falten (también en --ejecutar /dev/sdX)
+if [ "$USUARIO_SET" -eq 0 ] || [ -z "$USUARIO" ]; then
+    pedir_usuario
+fi
+if [ "$PASSWORD_SET" -eq 0 ] || [ -z "$PASSWORD" ]; then
+    pedir_password
+fi
+
+# ---------- Confirmación final ----------
+
+printf '\n=== Resumen de la instalación ===\n'
+printf '  Disco:     %s\n' "$DISCO"
+printf '  Perfil:    %s\n' "$PERFIL"
+printf '  Usuario:   %s\n' "$USUARIO"
+printf '  Idioma:    %s\n' "$LANG_CODE"
+printf '  Teclado:   %s\n' "$KBD"
+printf '  Contraseña: (definida)\n'
+printf '\nAVISO: se BORRARÁN todas las particiones de %s.\n' "$DISCO"
+lsblk -o NAME,SIZE,TYPE,MOUNTPOINT "$DISCO" 2>/dev/null || true
+printf '\nEscribe YES en mayúsculas para continuar: '
+read -r CONFIRMA || true
+[ "$CONFIRMA" = "YES" ] || { printf 'Cancelado.\n'; exit 0; }
+
+# ---------- Comprobaciones previas ----------
+
+for cmd in sfdisk debootstrap mkfs.vfat mkfs.ext4 grub-install blkid lsblk wipefs partprobe; do
+    command -v "$cmd" >/dev/null 2>&1 || { err "Falta el comando $cmd"; exit 1; }
+done
+[ -d /usr/local/share/deb4me ] || { err 'No encuentro /usr/local/share/deb4me'; exit 1; }
+
+if ! hay_internet && ! getent hosts deb.debian.org >/dev/null 2>&1; then
+    err 'Sin conexión a Internet/DNS: no se puede ejecutar debootstrap ni apt.'
+    exit 1
+fi
+
+TARGET=/mnt/deb4me-target
+umount -R "$TARGET" 2>/dev/null || true
+
+# ---------- 1. Particionado GPT ----------
+
+msg "Particionando $DISCO (BIOS Boot 1M + EFI 512M + ext4)..."
+wipefs -a "$DISCO" >/dev/null 2>&1 || true
+sfdisk --wipe always --wipe-partitions always --label gpt "$DISCO" >/dev/null <<'EOF'
+,1M,21686148-6449-6E6F-744E-656564454649
+,512M,C12A7328-F81F-11D2-BA4B-00A0C93EC93B
+,,L
+EOF
+partprobe "$DISCO" 2>/dev/null || true
+blockdev --rereadpt "$DISCO" 2>/dev/null || true
+
+PARTS=()
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+    mapfile -t PARTS < <(lsblk -npo NAME,TYPE "$DISCO" 2>/dev/null | awk '$2=="part"{print $1}')
+    [ "${#PARTS[@]}" -ge 3 ] && break
+    sleep 1
+done
+[ "${#PARTS[@]}" -ge 3 ] || { err 'No pude identificar las 3 particiones creadas'; exit 1; }
+PART_BIOS="${PARTS[0]}"
+PART_EFI="${PARTS[1]}"
+PART_ROOT="${PARTS[2]}"
+msg "Particiones: BIOS=$PART_BIOS EFI=$PART_EFI ROOT=$PART_ROOT"
+
+mkfs.vfat -F32 -n DEB4ME_EFI "$PART_EFI" >/dev/null
+mkfs.ext4 -F -L deb4me-root "$PART_ROOT" >/dev/null
+mkdir -p "$TARGET"
+mount "$PART_ROOT" "$TARGET"
+mkdir -p "$TARGET/boot/efi"
+mount "$PART_EFI" "$TARGET/boot/efi"
+
+# ---------- 2. Base Debian trixie ----------
+
+msg 'Ejecutando debootstrap (Debian 13 trixie)...'
+debootstrap --arch=amd64 trixie "$TARGET" http://deb.debian.org/debian
+
+# ---------- 3. Árbol Deb4me, /etc/skel, red y fstab ----------
+
+msg 'Copiando árbol Deb4me, configuración y conexiones de red...'
+cp -a /usr/local/share/deb4me "$TARGET/usr/local/share/"
+# El /etc/skel específico del perfil lo instala aplicar-perfil.sh dentro del
+# chroot; no copiar aquí el skel del perfil vivo (podría ser el equivocado).
+printf '%s\n' "$USUARIO" > "$TARGET/etc/hostname"
+if [ -f "$TARGET/etc/hosts" ]; then
+    if grep -q '^127\.0\.1\.1' "$TARGET/etc/hosts"; then
+        sed -i "s/^127\.0\.1\.1.*/127.0.1.1\t$USUARIO/" "$TARGET/etc/hosts" 2>/dev/null || true
+    else
+        printf '127.0.1.1\t%s\n' "$USUARIO" >> "$TARGET/etc/hosts"
+    fi
+fi
+if [ -L /etc/resolv.conf ] || [ -f /etc/resolv.conf ]; then
+    rm -f "$TARGET/etc/resolv.conf"
+    cp -L /etc/resolv.conf "$TARGET/etc/resolv.conf" 2>/dev/null || true
+    # Dentro del chroot no corre systemd-resolved: si el stub 127.0.0.53 está
+    # activo, no habría DNS para apt; usar un resolutor público de respaldo.
+    if grep -q '^nameserver[[:space:]]*127\.0\.0\.53' "$TARGET/etc/resolv.conf" 2>/dev/null; then
+        printf 'nameserver 1.1.1.1\nnameserver 9.9.9.9\n' > "$TARGET/etc/resolv.conf"
+    fi
+fi
+
+# Guardar las conexiones NetworkManager de la sesión viva para que el sistema
+# instalado se conecte solo a la misma WiFi/red.
+if [ -d /etc/NetworkManager/system-connections ]; then
+    mkdir -p "$TARGET/etc/NetworkManager/system-connections"
+    cp -a /etc/NetworkManager/system-connections/. \
+        "$TARGET/etc/NetworkManager/system-connections/" 2>/dev/null || true
+    chmod 700 "$TARGET/etc/NetworkManager/system-connections" 2>/dev/null || true
+    find "$TARGET/etc/NetworkManager/system-connections" -type f \
+        -exec chmod 600 {} + 2>/dev/null || true
+fi
+
+UUID_ROOT="$(blkid -s UUID -o value "$PART_ROOT")"
+UUID_EFI="$(blkid -s UUID -o value "$PART_EFI")"
+cat > "$TARGET/etc/fstab" <<EOF
+UUID=$UUID_ROOT / ext4 defaults,noatime 0 1
+UUID=$UUID_EFI /boot/efi vfat umask=0077 0 1
+EOF
+
+# ---------- 4. Paquetes, usuario y GRUB (dentro del chroot) ----------
+
+# Solo la lista base + la del perfil elegido
+LISTAS_DIR="$TARGET/usr/local/share/deb4me/config/package-lists"
+[ -d "$LISTAS_DIR" ] && compgen -G "$LISTAS_DIR/*.list.chroot" >/dev/null || {
+    err "Faltan las listas de paquetes en $LISTAS_DIR"
+    exit 1
+}
+LISTAS=("$LISTAS_DIR/deb4me.base.list.chroot")
+if [ -f "$LISTAS_DIR/deb4me.${PERFIL}.list.chroot" ]; then
+    LISTAS+=("$LISTAS_DIR/deb4me.${PERFIL}.list.chroot")
+fi
+mapfile -t PAQUETES < <(grep -hvE '^[[:space:]]*(#|$)' "${LISTAS[@]}" | grep -v '^live-' | sort -u)
+[ "${#PAQUETES[@]}" -gt 0 ] || { err 'La lista de paquetes está vacía'; exit 1; }
+
+mkdir -p "$TARGET/dev/pts"
+mount --bind /dev "$TARGET/dev"
+mount --bind /proc "$TARGET/proc"
+mount --bind /sys "$TARGET/sys"
+mount --bind /dev/pts "$TARGET/dev/pts"
+
+cat > "$TARGET/tmp/deb4me-chroot-install.sh" <<'CHROOT_EOF'
+#!/bin/bash
+set -e
+export DEBIAN_FRONTEND=noninteractive
+export LC_ALL=C LANG=C
+
+PAQUETES=($PAQUETES_STR)
+apt-get update
+apt-get install -y --no-install-recommends \
+    linux-image-amd64 initramfs-tools grub-efi-amd64 grub-pc-bin grub2-common \
+    systemd systemd-sysv locales \
+    "${PAQUETES[@]}"
+
+# --- Idioma y teclado ---
+mkdir -p /etc/default
+printf 'LANG=%s\n' "$LANG_CODE" > /etc/default/locale
+lang_re="$(printf '%s' "$LANG_CODE" | sed 's/\./\\./g')"
+if [ -f /etc/locale.gen ]; then
+    if grep -qE "^#?[[:space:]]*${lang_re}[[:space:]]" /etc/locale.gen; then
+        sed -i -E "s|^#?[[:space:]]*${lang_re}[[:space:]].*|${LANG_CODE} UTF-8|" /etc/locale.gen
+    else
+        printf '%s UTF-8\n' "$LANG_CODE" >> /etc/locale.gen
+    fi
+else
+    printf '%s UTF-8\n' "$LANG_CODE" > /etc/locale.gen
+fi
+if [ -f /etc/default/keyboard ]; then
+    if grep -q '^XKBLAYOUT=' /etc/default/keyboard; then
+        sed -i "s/^XKBLAYOUT=.*/XKBLAYOUT=\"$KBD\"/" /etc/default/keyboard
+    else
+        printf 'XKBLAYOUT="%s"\n' "$KBD" >> /etc/default/keyboard
+    fi
+else
+    printf 'XKBLAYOUT="%s"\n' "$KBD" > /etc/default/keyboard
+fi
+command -v locale-gen >/dev/null 2>&1 && locale-gen >/dev/null 2>&1 || true
+
+# --- Usuario y contraseña ---
+GRUPOS=""
+for g in sudo audio video netdev plugdev; do
+    if getent group "$g" >/dev/null 2>&1; then
+        GRUPOS="${GRUPOS:+$GRUPOS,}$g"
+    fi
+done
+if id "$USUARIO" >/dev/null 2>&1; then
+    [ -n "$GRUPOS" ] && usermod -aG "$GRUPOS" "$USUARIO"
+else
+    if [ -n "$GRUPOS" ]; then
+        useradd -m -s /usr/bin/zsh -G "$GRUPOS" "$USUARIO"
+    else
+        useradd -m -s /usr/bin/zsh "$USUARIO"
+    fi
+fi
+printf '%s:%s\n' "$USUARIO" "$PASSWORD" | chpasswd
+
+# --- LightDM: autologin y sesión Deb4me (no i3 pelado) ---
+# Se escribe un archivo mínimo y limpio para no depender de los comentarios
+# con espacios del lightdm.conf de Debian.
+mkdir -p /etc/lightdm
+cat > /etc/lightdm/lightdm.conf <<EOF
+[LightDM]
+[Seat:*]
+autologin-user=$USUARIO
+autologin-user-timeout=0
+autologin-session=deb4me
+user-session=deb4me
+EOF
+
+# --- sudo para el usuario elegido ---
+printf '%s ALL=(ALL) ALL\n' "$USUARIO" > /etc/sudoers.d/deb4me
+chmod 440 /etc/sudoers.d/deb4me
+
+# --- Aplicar perfil (instala /usr/local/bin, /etc/skel, sesión deb4me...) ---
+/bin/bash /usr/local/share/deb4me/herramientas/aplicar-perfil.sh \
+    "$PERFIL" / /usr/local/share/deb4me/perfiles
+
+# --- Copiar TODO /etc/skel al home del usuario y añadir STK editable ---
+HOME_DIR="$(getent passwd "$USUARIO" | cut -d: -f6)"
+if [ -n "$HOME_DIR" ] && [ -d "$HOME_DIR" ]; then
+    cp -a /etc/skel/. "$HOME_DIR/"
+    if [ -d /usr/local/share/deb4me/stk ] && [ ! -f "$HOME_DIR/STK/stk.sh" ]; then
+        mkdir -p "$HOME_DIR/STK"
+        cp -a /usr/local/share/deb4me/stk/. "$HOME_DIR/STK/"
+        rm -rf "$HOME_DIR/STK/.git"
+    fi
+    chown -R "$USUARIO:$USUARIO" "$HOME_DIR"
+fi
+
+# --- Arranque gráfico y servicios ---
+systemctl enable lightdm NetworkManager >/dev/null 2>&1 || true
+systemctl set-default graphical.target >/dev/null 2>&1 || true
+mkdir -p /etc/systemd/system/multi-user.target.wants
+[ -e /etc/systemd/system/display-manager.service ] || \
+    ln -sf /lib/systemd/system/lightdm.service /etc/systemd/system/display-manager.service
+ln -sf /lib/systemd/system/NetworkManager.service \
+    /etc/systemd/system/multi-user.target.wants/NetworkManager.service
+
+# --- GRUB BIOS + UEFI ---
+# UEFI: entrada con nombre + ruta extraíble de respaldo (sin NVRAM desde chroot)
+grub-install --target=x86_64-efi --efi-directory=/boot/efi \
+    --bootloader-id=Deb4me --no-nvram || \
+grub-install --target=x86_64-efi --efi-directory=/boot/efi --removable --no-nvram
+grub-install --target=x86_64-efi --efi-directory=/boot/efi --removable --no-nvram \
+    >/dev/null 2>&1 || true
+# BIOS
+grub-install --target=i386-pc "$DISCO"
+update-grub
+CHROOT_EOF
+chmod +x "$TARGET/tmp/deb4me-chroot-install.sh"
+
+msg 'Instalando paquetes y configurando el sistema (chroot)...'
+ESTADO=0
+if PAQUETES_STR="${PAQUETES[*]}" \
+   USUARIO="$USUARIO" PASSWORD="$PASSWORD" PERFIL="$PERFIL" \
+   DISCO="$DISCO" LANG_CODE="$LANG_CODE" KBD="$KBD" \
+   chroot "$TARGET" /bin/bash /tmp/deb4me-chroot-install.sh; then
+    ESTADO=0
+else
+    ESTADO=$?
+fi
+rm -f "$TARGET/tmp/deb4me-chroot-install.sh"
+
+umount -R "$TARGET" 2>/dev/null || true
+[ "$ESTADO" -eq 0 ] || { err "Falló la configuración en chroot (código $ESTADO)"; exit 1; }
+
+printf '\n[instalar] Instalación terminada. Puedes reiniciar y arrancar desde %s.\n' "$DISCO"
+printf '[instalar] Usuario: %s · contraseña definida durante la instalación.\n' "$USUARIO"
+printf '[instalar] En tu home tendrás: ATAJOS.md, GUIA-DE-INICIO.md, STK/, bin/atajos y bin/stk.\n'
+printf '[instalar] El escritorio y la configuración están en archivos ocultos (~/.config; verás con: ls -a).\n'
+printf '[instalar] Al entrar por primera vez se abrirá la configuración guiada de Deb4me.\n'

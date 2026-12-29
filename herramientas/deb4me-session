@@ -1,0 +1,71 @@
+#!/bin/sh
+# deb4me-session — sesión X de Deb4me (lanzada por LightDM vía deb4me.desktop)
+# Aplica el entorno del perfil, arranca i3 y abre el asistente que toque:
+#   - ISO viva con deb4me.install=1 : sudo deb4me-instalar (instalador al disco)
+#   - ISO viva normal               : bienvenida --force (solo una vez por sesión)
+#   - Sistema instalado             : deb4me-config-instalacion si no está configurado
+
+[ -r /etc/deb4me/profile ] && . /etc/deb4me/profile
+
+export DEB4ME_PROFILE="${DEB4ME_PROFILE:-estandar}"
+export TERMINAL="${TERMINAL:-xterm}"
+export EDITOR="${EDITOR:-micro}"
+export VISUAL="${VISUAL:-micro}"
+export STK_DIR="${STK_DIR:-/usr/local/share/deb4me/stk}"
+
+case ":$PATH:" in
+    *":/usr/local/bin:"*) ;;
+    *) PATH="/usr/local/bin:$PATH" ;;
+esac
+case ":$PATH:" in
+    *":$HOME/bin:"*) ;;
+    *) PATH="$HOME/bin:$HOME/.local/bin:$PATH" ;;
+esac
+export PATH
+
+# Comando del lanzador según el modo de arranque
+MODO=""
+if [ -d /run/live ] || grep -q 'boot=live' /proc/cmdline 2>/dev/null; then
+    case " $(cat /proc/cmdline 2>/dev/null) " in
+        *" deb4me.install=1 "*)
+            MODO="instalar"
+            ;;
+        *)
+            if [ -x /usr/local/bin/bienvenida ] && [ ! -f "$HOME/.config/bienvenida/vista-sesion" ]; then
+                mkdir -p "$HOME/.config/bienvenida" 2>/dev/null || true
+                : > "$HOME/.config/bienvenida/vista-sesion" 2>/dev/null || true
+                MODO="bienvenida"
+            fi
+            ;;
+    esac
+else
+    if [ -x /usr/local/bin/deb4me-config-instalacion ] && [ ! -f "$HOME/.config/deb4me/configurado" ]; then
+        MODO="configuracion"
+    fi
+fi
+
+# Para las ventanas automáticas (instalador/configuración/bienvenida) se usa
+# xterm si existe: es el terminal más fiable en cualquier ISO/VM. El perfil
+# sigue usando Alacritty/xterm en Win+Enter mediante i3-sensible-terminal.
+TERM_BIN="$(command -v xterm 2>/dev/null || true)"
+[ -n "$TERM_BIN" ] || TERM_BIN="$(command -v i3-sensible-terminal 2>/dev/null || true)"
+
+lanzar_en_terminal() {
+    [ -n "$TERM_BIN" ] || return 0
+    ( sleep 2; "$TERM_BIN" -e sh -c "$1" ) &
+}
+
+case "$MODO" in
+    instalar)
+        # En la ISO viva el usuario deb4me tiene sudo NOPASSWD (live-config).
+        lanzar_en_terminal 'sudo /usr/local/bin/deb4me-instalar; rc=$?; printf "\n[deb4me] Instalador terminado (código %s).\n" "$rc"; printf "Pulsa Enter para cerrar..."; read -r _'
+        ;;
+    configuracion)
+        lanzar_en_terminal '/usr/local/bin/deb4me-config-instalacion; rc=$?; printf "\n[deb4me] Configuración terminada (código %s).\n" "$rc"; printf "Pulsa Enter para cerrar..."; read -r _'
+        ;;
+    bienvenida)
+        lanzar_en_terminal 'exec /usr/local/bin/bienvenida --force'
+        ;;
+esac
+
+exec i3

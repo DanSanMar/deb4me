@@ -1,0 +1,4 @@
+Los menús de arranque (boot/grub/grub.cfg, boot/grub/loopback.cfg e
+isolinux/isolinux.cfg) no se versionan aquí: los genera
+herramientas/generar_menu.sh desde el hook binary
+config/hooks/normal/0900-deb4me-boot.binary al construir el ISO.

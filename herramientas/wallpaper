@@ -1,0 +1,268 @@
+#!/usr/bin/env bash
+# wallpaper — gestor de fondo de pantalla con fzf (Deb4me)
+# Usa feh / xwallpaper / nitrogen si están instalados; si no, aplica el fondo
+# directamente sobre la ventana raíz de X11 usando GdkPixbuf + libX11 (sin root).
+#
+# Uso:
+#   wallpaper [--dir RUTA] [--set ARCHIVO|--restore] [--mode fill|stretch|center]
+#   wallpaper --preview ARCHIVO     (uso interno desde fzf)
+
+set -euo pipefail
+
+WALL_DIR="${WALL_DIR:-$HOME/Imágenes/wallpapers}"
+MODO="${WALLPAPER_MODE:-fill}"
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/wallpaper"
+ACTUAL="$CONFIG_DIR/actual"
+FZF_COLORES="${FZF_COLORES:-border:#ff5555,pointer:#92ff92,header:#5fb2ff,label:#5fb2ff,prompt:#5fb2ff,marker:#92ff92,fg+:-1:bold,bg+:236,hl:-1:underline,hl+:-1:bold:underline}"
+
+aviso() { printf '\033[1;34m[wallpaper]\033[0m %s\n' "$*"; }
+error() { printf '\033[1;31m[wallpaper]\033[0m %s\n' "$*" >&2; }
+
+# ---------- Vista previa ANSI con GdkPixbuf (sin chafa) ----------
+
+preview_ansi() {
+    python3 - "$1" <<'PY'
+import ctypes as C, os, sys
+try:
+    gdk = C.CDLL('libgdk_pixbuf-2.0.so.0')
+    gdk.gdk_pixbuf_new_from_file.argtypes = [C.c_char_p, C.POINTER(C.c_void_p)]
+    gdk.gdk_pixbuf_new_from_file.restype = C.c_void_p
+    gdk.gdk_pixbuf_get_width.argtypes = [C.c_void_p]; gdk.gdk_pixbuf_get_width.restype = C.c_int
+    gdk.gdk_pixbuf_get_height.argtypes = [C.c_void_p]; gdk.gdk_pixbuf_get_height.restype = C.c_int
+    gdk.gdk_pixbuf_get_pixels.argtypes = [C.c_void_p]; gdk.gdk_pixbuf_get_pixels.restype = C.POINTER(C.c_ubyte)
+    gdk.gdk_pixbuf_get_rowstride.argtypes = [C.c_void_p]; gdk.gdk_pixbuf_get_rowstride.restype = C.c_int
+    gdk.gdk_pixbuf_get_n_channels.argtypes = [C.c_void_p]; gdk.gdk_pixbuf_get_n_channels.restype = C.c_int
+    gdk.gdk_pixbuf_scale_simple.argtypes = [C.c_void_p, C.c_int, C.c_int, C.c_int]
+    gdk.gdk_pixbuf_scale_simple.restype = C.c_void_p
+    err = C.c_void_p()
+    src = gdk.gdk_pixbuf_new_from_file(os.fsencode(sys.argv[1]), C.byref(err))
+    if not src:
+        raise SystemExit(1)
+    w, h = gdk.gdk_pixbuf_get_width(src), gdk.gdk_pixbuf_get_height(src)
+    cols = 40
+    rows = max(1, int(cols * h / w * 0.5))
+    thumb = gdk.gdk_pixbuf_scale_simple(src, cols, max(1, rows * 2), 2)
+    stride = gdk.gdk_pixbuf_get_rowstride(thumb)
+    ch = gdk.gdk_pixbuf_get_n_channels(thumb)
+    px = gdk.gdk_pixbuf_get_pixels(thumb)
+    out = []
+    for r in range(rows):
+        # un bloque ▀ por columna: color superior = primer plano, inferior = fondo
+        line = []
+        for c in range(cols):
+            i1 = (r * 2) * stride + c * ch
+            i2 = (min(r * 2 + 1, rows * 2 - 1)) * stride + c * ch
+            line.append('\033[38;2;%d;%d;%d;48;2;%d;%d;%dm▀\033[0m' % (
+                px[i1], px[i1+1], px[i1+2], px[i2], px[i2+1], px[i2+2]))
+        out.append(''.join(line))
+    print('\n'.join(out))
+except Exception:
+    sys.exit(1)
+PY
+}
+
+# ---------- Aplicar fondo sobre X11 sin dependencias extra ----------
+
+aplicar_x11() {
+    python3 - "$1" "$MODO" <<'PY'
+import ctypes as C, os, struct, sys
+
+path, mode = sys.argv[1], sys.argv[2]
+gdk = C.CDLL('libgdk_pixbuf-2.0.so.0')
+x11 = C.CDLL('libX11.so.6')
+
+gdk.gdk_pixbuf_new_from_file.argtypes = [C.c_char_p, C.POINTER(C.c_void_p)]
+gdk.gdk_pixbuf_new_from_file.restype = C.c_void_p
+gdk.gdk_pixbuf_get_width.argtypes = [C.c_void_p]; gdk.gdk_pixbuf_get_width.restype = C.c_int
+gdk.gdk_pixbuf_get_height.argtypes = [C.c_void_p]; gdk.gdk_pixbuf_get_height.restype = C.c_int
+gdk.gdk_pixbuf_get_n_channels.argtypes = [C.c_void_p]; gdk.gdk_pixbuf_get_n_channels.restype = C.c_int
+gdk.gdk_pixbuf_get_rowstride.argtypes = [C.c_void_p]; gdk.gdk_pixbuf_get_rowstride.restype = C.c_int
+gdk.gdk_pixbuf_get_pixels.argtypes = [C.c_void_p]; gdk.gdk_pixbuf_get_pixels.restype = C.POINTER(C.c_ubyte)
+gdk.gdk_pixbuf_scale_simple.argtypes = [C.c_void_p, C.c_int, C.c_int, C.c_int]
+gdk.gdk_pixbuf_scale_simple.restype = C.c_void_p
+gdk.gdk_pixbuf_new_subpixbuf.argtypes = [C.c_void_p, C.c_int, C.c_int, C.c_int, C.c_int]
+gdk.gdk_pixbuf_new_subpixbuf.restype = C.c_void_p
+
+x11.XOpenDisplay.argtypes = [C.c_char_p]; x11.XOpenDisplay.restype = C.c_void_p
+x11.XDefaultScreen.argtypes = [C.c_void_p]; x11.XDefaultScreen.restype = C.c_int
+x11.XDefaultRootWindow.argtypes = [C.c_void_p]; x11.XDefaultRootWindow.restype = C.c_ulong
+x11.XDefaultVisual.argtypes = [C.c_void_p, C.c_int]; x11.XDefaultVisual.restype = C.c_void_p
+x11.XDefaultDepth.argtypes = [C.c_void_p, C.c_int]; x11.XDefaultDepth.restype = C.c_int
+x11.XCreatePixmap.argtypes = [C.c_void_p, C.c_ulong, C.c_uint, C.c_uint, C.c_uint]; x11.XCreatePixmap.restype = C.c_ulong
+x11.XCreateGC.argtypes = [C.c_void_p, C.c_ulong, C.c_ulong, C.c_void_p]; x11.XCreateGC.restype = C.c_void_p
+x11.XCreateImage.argtypes = [C.c_void_p, C.c_void_p, C.c_uint, C.c_int, C.c_int,
+                             C.c_char_p, C.c_uint, C.c_uint, C.c_uint, C.c_int]
+x11.XCreateImage.restype = C.c_void_p
+x11.XPutImage.argtypes = [C.c_void_p, C.c_ulong, C.c_void_p, C.c_void_p,
+                          C.c_int, C.c_int, C.c_int, C.c_int, C.c_uint, C.c_uint]
+x11.XSetWindowBackgroundPixmap.argtypes = [C.c_void_p, C.c_ulong, C.c_ulong]
+x11.XClearWindow.argtypes = [C.c_void_p, C.c_ulong]
+x11.XFreeGC.argtypes = [C.c_void_p, C.c_void_p]
+x11.XInternAtom.argtypes = [C.c_void_p, C.c_char_p, C.c_int]; x11.XInternAtom.restype = C.c_ulong
+x11.XChangeProperty.argtypes = [C.c_void_p, C.c_ulong, C.c_ulong, C.c_ulong,
+                                C.c_int, C.c_int, C.c_void_p, C.c_int]
+x11.XFlush.argtypes = [C.c_void_p]
+x11.XCloseDisplay.argtypes = [C.c_void_p]
+
+err = C.c_void_p()
+src = gdk.gdk_pixbuf_new_from_file(os.fsencode(path), C.byref(err))
+if not src:
+    raise SystemExit('No se pudo abrir la imagen: ' + path)
+sw, sh = gdk.gdk_pixbuf_get_width(src), gdk.gdk_pixbuf_get_height(src)
+
+dpy = x11.XOpenDisplay(None)
+if not dpy:
+    raise SystemExit('No hay servidor X11 disponible (DISPLAY)')
+screen = x11.XDefaultScreen(dpy)
+root = x11.XDefaultRootWindow(dpy)
+visual = x11.XDefaultVisual(dpy, screen)
+depth = x11.XDefaultDepth(dpy, screen)
+# Consulta el tamaño real de la raíz
+x11.XGetGeometry.argtypes = [C.c_void_p, C.c_ulong, C.POINTER(C.c_ulong),
+                             C.POINTER(C.c_int), C.POINTER(C.c_int),
+                             C.POINTER(C.c_uint), C.POINTER(C.c_uint),
+                             C.POINTER(C.c_uint), C.POINTER(C.c_uint)]
+rx, ry = C.c_int(), C.c_int()
+rw, rh, bw, dh = C.c_uint(), C.c_uint(), C.c_uint(), C.c_uint()
+x11.XGetGeometry(dpy, root, C.byref(C.c_ulong()), C.byref(rx), C.byref(ry),
+                 C.byref(rw), C.byref(rh), C.byref(bw), C.byref(dh))
+tw, th = rw.value, rh.value
+
+if mode == 'stretch':
+    scaled = gdk.gdk_pixbuf_scale_simple(src, tw, th, 2)
+    final = scaled
+else:
+    if mode == 'fill':
+        scale = max(tw / sw, th / sh)
+    else:  # center: sin escalar
+        scale = 1.0
+    scaled = gdk.gdk_pixbuf_scale_simple(src, max(1, round(sw * scale)), max(1, round(th * scale)), 2)
+    fw, fh = gdk.gdk_pixbuf_get_width(scaled), gdk.gdk_pixbuf_get_height(scaled)
+    ox, oy = max(0, (fw - tw) // 2), max(0, (fh - th) // 2)
+    final = gdk.gdk_pixbuf_new_subpixbuf(scaled, ox, oy, min(tw, fw - ox), min(th, fh - oy))
+    if final == scaled:
+        final = None
+if final is None:
+    final = scaled
+
+stride = gdk.gdk_pixbuf_get_rowstride(final)
+ch = gdk.gdk_pixbuf_get_n_channels(final)
+px = gdk.gdk_pixbuf_get_pixels(final)
+fw, fh = gdk.gdk_pixbuf_get_width(final), gdk.gdk_pixbuf_get_height(final)
+buf = bytearray(tw * th * 4)
+pack = struct.Struct('=I').pack
+for y in range(fh):
+    base = y * stride
+    out = y * tw * 4
+    for x in range(fw):
+        i = base + x * ch
+        buf[out + x*4:out + x*4 + 4] = pack((px[i] << 16) | (px[i+1] << 8) | px[i+2])
+
+pixmap = x11.XCreatePixmap(dpy, root, tw, th, depth)
+gc = x11.XCreateGC(dpy, pixmap, 0, None)
+datos = (C.c_char * len(buf)).from_buffer_copy(buf)  # XCreateImage no copia el buffer
+img = x11.XCreateImage(dpy, visual, depth, 2, 0, datos, tw, th, 32, 0)
+if not img:
+    raise SystemExit('XCreateImage falló')
+x11.XPutImage(dpy, pixmap, gc, img, 0, 0, 0, 0, tw, th)
+x11.XSetWindowBackgroundPixmap(dpy, root, pixmap)
+x11.XClearWindow(dpy, root)
+xa_pixmap = x11.XInternAtom(dpy, b'PIXMAP', 0)
+for name in (b'_XROOTPMAP_ID', b'ESETROOT_PMAP_ID'):
+    atom = x11.XInternAtom(dpy, name, 0)
+    x11.XChangeProperty(dpy, root, atom, xa_pixmap, 32, 0, C.byref(C.c_ulong(pixmap)), 1)
+x11.XFlush(dpy)
+PY
+}
+
+aplicar() {
+    local archivo="$1"
+    [ -f "$archivo" ] || { error "No existe: $archivo"; return 1; }
+    case "$archivo" in
+        *.jpg|*.jpeg|*.png|*.webp|*.svg|*.bmp|*.gif) ;;
+        *) error "Formato no soportado: $archivo"; return 1 ;;
+    esac
+    if command -v feh >/dev/null 2>&1; then
+        feh --bg-fill "$archivo"
+    elif command -v xwallpaper >/dev/null 2>&1; then
+        xwallpaper --zoom "$archivo"
+    elif command -v nitrogen >/dev/null 2>&1; then
+        nitrogen --set-auto "$archivo"
+    else
+        aplicar_x11 "$archivo"
+    fi
+    mkdir -p "$CONFIG_DIR"
+    printf '%s\n' "$archivo" > "$ACTUAL"
+    aviso "Fondo aplicado: $(basename "$archivo")"
+}
+
+# ---------- Entrada ----------
+
+case "${1:-}" in
+    --preview)
+        [ -n "${2:-}" ] || exit 0
+        if command -v chafa >/dev/null 2>&1; then
+            chafa --size=48x24 "$2"
+        else
+            preview_ansi "$2" || file -b "$2"
+        fi
+        exit 0
+        ;;
+    --set)
+        [ -n "${2:-}" ] || { error "Uso: wallpaper --set ARCHIVO"; exit 2; }
+        aplicar "$2"
+        exit 0
+        ;;
+    --restore)
+        if [ -f "$ACTUAL" ]; then
+            aplicar "$(cat "$ACTUAL")" || :
+        fi
+        exit 0
+        ;;
+    --dir)
+        [ -n "${2:-}" ] || { error "Uso: wallpaper --dir RUTA"; exit 2; }
+        WALL_DIR="$2"; shift 2
+        ;;
+    -h|--help)
+        cat <<EOF
+wallpaper — gestor de fondo de pantalla con fzf (Deb4me)
+
+Uso: wallpaper [--dir RUTA] [--set ARCHIVO | --restore] [--mode fill|stretch|center]
+
+  --dir RUTA     Carpeta de imágenes (por defecto: $HOME/Imágenes/wallpapers)
+  --set ARCHIVO  Aplica un archivo concreto sin abrir el selector
+  --restore      Vuelve a aplicar el último fondo elegido
+  --mode         fill (por defecto), stretch o center
+
+Selecciona con fzf; Enter aplica y guarda la elección en $ACTUAL.
+Funciona con feh/xwallpaper/nitrogen o, si no están, con X11 + GdkPixbuf.
+Atajo i3: Win+Shift+w (abre un terminal con el selector).
+EOF
+        exit 0
+        ;;
+    -*)
+        error "Opción desconocida: $1 (usa -h)"
+        exit 2
+        ;;
+esac
+
+command -v fzf >/dev/null 2>&1 || { error "Falta fzf (sudo apt install fzf)"; exit 1; }
+[ -d "$WALL_DIR" ] || { error "No existe la carpeta: $WALL_DIR"; exit 1; }
+
+SELECCION="$(
+    find "$WALL_DIR" -type f \( \
+        -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' \
+        -o -iname '*.webp' -o -iname '*.svg' -o -iname '*.bmp' -o -iname '*.gif' \
+    \) | sort | fzf \
+        --prompt='fondo > ' \
+        --header='Enter: aplicar  |  Esc: salir' \
+        --layout=reverse \
+        --border=rounded \
+        --color="$FZF_COLORES" \
+        --preview "$0 --preview {}" \
+        --preview-window 'right:50%:border-left' \
+        --height=80%
+)" || exit 0
+
+[ -z "$SELECCION" ] && exit 0
+aplicar "$SELECCION"

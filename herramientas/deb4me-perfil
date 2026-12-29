@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# deb4me-perfil — cambia entre los perfiles Mínimo y Estándar de Deb4me
+
+unset NO_COLOR
+FZF_COLORES="${FZF_COLORES:-border:#ff5555,pointer:#92ff92,header:#5fb2ff,label:#5fb2ff,prompt:#5fb2ff,marker:#92ff92,fg+:-1:bold,bg+:236,hl:-1:underline,hl+:-1:bold:underline}"
+ATAJO_ON="$(printf '\033[1;93m')"
+ATAJO_OFF="$(printf '\033[0m')"
+APLICAR="${DEB4ME_APLICAR:-/usr/local/share/deb4me/herramientas/aplicar-perfil.sh}"
+[ -f "$APLICAR" ] || APLICAR="${HOME}/Deb4me/herramientas/aplicar-perfil.sh"
+ACTUAL="desconocido"
+[ -r /etc/deb4me/profile ] && ACTUAL="$(. /etc/deb4me/profile; printf '%s' "${DEB4ME_PROFILE:-desconocido}")"
+
+if [ -n "${1:-}" ]; then
+    case "$1" in
+        minimo|estandar) ;;
+        -h|--help) printf 'Uso: deb4me-perfil [minimo|estandar]\n'; exit 0 ;;
+        *) printf 'Perfil desconocido: %s (usa minimo o estandar)\n' "$1" >&2; exit 2 ;;
+    esac
+    sudo bash "$APLICAR" "$1" /
+    printf 'Cierra sesión y vuelve a entrar (o reinicia i3 con Win+Shift+r) para aplicar el cambio.\n'
+    exit 0
+fi
+
+sel=$(printf '%s\n' \
+    "${ATAJO_ON}Estándar liviano${ATAJO_OFF} · Alacritty + PulseAudio + NetworkManager" \
+    "${ATAJO_ON}Mínimo (equipos antiguos)${ATAJO_OFF} · xterm + ALSA + nmcli" \
+    | fzf --ansi --reverse --height=8 --border=rounded --margin=1,0,0,0 \
+        --prompt='Perfil > ' --header="Perfil actual: $ACTUAL · Esc: cancelar" \
+        --color="$FZF_COLORES" --no-multi) || exit 0
+
+case "$sel" in
+    *Estándar*) perfil=estandar ;;
+    *Mínimo*)   perfil=minimo ;;
+    *) exit 0 ;;
+esac
+exec "$0" "$perfil"

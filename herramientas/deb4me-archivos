@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# deb4me-archivos — abre el gestor de archivos disponible
+# Si Thunar está instalado (opcional), lo abre; si no, ranger en la terminal.
+# Asignado a Win+g en i3 (Win+a sigue abriendo ranger directamente).
+
+if command -v thunar >/dev/null 2>&1; then
+    exec thunar "$@"
+fi
+
+TERM_CMD="${TERMINAL:-xterm}"
+command -v "$TERM_CMD" >/dev/null 2>&1 || TERM_CMD=xterm
+exec "$TERM_CMD" -e ranger "$@"

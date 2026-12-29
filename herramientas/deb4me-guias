@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# deb4me-guias — selector fzf de la documentación de Deb4me
+
+unset NO_COLOR
+FZF_COLORES="${FZF_COLORES:-border:#ff5555,pointer:#92ff92,header:#5fb2ff,label:#5fb2ff,prompt:#5fb2ff,marker:#92ff92,fg+:-1:bold,bg+:236,hl:-1:underline,hl+:-1:bold:underline}"
+ATAJO_ON="$(printf '\033[1;93m')"
+ATAJO_OFF="$(printf '\033[0m')"
+EDITOR="${EDITOR:-micro}"
+DOC_DIR="${DEB4ME_DOC_DIR:-/usr/local/share/doc/deb4me}"
+
+listar() {
+    printf '%s%s%s\t%s\n' "$ATAJO_ON" "GUIA-DE-INICIO.md" "$ATAJO_OFF" "Primeros 10 minutos en Deb4me"
+    printf '%s%s%s\t%s\n' "$ATAJO_ON" "ATAJOS.md" "$ATAJO_OFF" "Chuleta de atajos (fuente de atajos)"
+    printf '%s%s%s\t%s\n' "$ATAJO_ON" "CONFIGURACION.md" "$ATAJO_OFF" "Archivos, perfiles y gestores"
+    printf '%s%s%s\t%s\n' "$ATAJO_ON" "ARQUITECTURA.md" "$ATAJO_OFF" "ISO, live-build y replicación"
+}
+
+directorio() {
+    # En el equipo anfitrión durante pruebas, usar ~/Deb4me/docs si no existe /usr/local/share/doc/deb4me
+    if [ -f "$DOC_DIR/GUIA-DE-INICIO.md" ]; then
+        printf '%s\n' "$DOC_DIR"
+    elif [ -f "$HOME/Deb4me/docs/GUIA-DE-INICIO.md" ]; then
+        printf '%s\n' "$HOME/Deb4me/docs"
+    elif [ -f "$HOME/ATAJOS.md" ]; then
+        printf '%s\n' "$HOME"
+    else
+        return 1
+    fi
+}
+
+main() {
+    local base sel archivo
+    base=$(directorio) || { printf '[deb4me-guias] No encuentro la documentación\n' >&2; exit 1; }
+    if [ -n "${1:-}" ]; then
+        archivo="$base/$1"
+        [ -f "$archivo" ] || { printf '[deb4me-guias] No existe %s\n' "$archivo" >&2; exit 1; }
+        exec "$EDITOR" "$archivo"
+    fi
+    sel=$(listar | fzf --ansi --delimiter=$'\t' --with-nth=1 \
+        --reverse --height=12 --border=rounded --margin=1,0,0,0 \
+        --prompt='Guías > ' --header="$base" \
+        --preview 'f=$(printf "%s" {1} | sed "s/\x1b\[[0-9;]*m//g"); cat "'"$base"'/"$f"' \
+        --preview-window='right:55%:wrap' \
+        --color="$FZF_COLORES") || exit 0
+    archivo="$base/$(printf '%s' "${sel%%$'\t'*}" | sed 's/\x1b\[[0-9;]*m//g')"
+    # fzf con --ansi devuelve la línea original sin códigos ANSI
+    "$EDITOR" "$archivo"
+}
+
+main "${1:-}"

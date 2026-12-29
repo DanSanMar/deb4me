@@ -1,0 +1,5 @@
+# Deb4me — paquetes del perfil Estándar liviano
+# Se incluyen en el ISO para poder cambiar de perfil sin reconstruirlo.
+alacritty
+pulseaudio
+pulseaudio-utils

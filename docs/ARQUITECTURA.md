@@ -1,0 +1,298 @@
+# Deb4me — Arquitectura y construcción de ISO
+
+## 1. Visión general
+
+**Deb4me** es una ISO híbrida BIOS+UEFI de Debian 13 «trixie» x86_64, reproducible y configurable íntegramente en archivos de texto (`/etc`, `/etc/skel`, `~/.config`). La misma fuente de verdad sirve para:
+
+- Construir la ISO con `live-build`.
+- Aplicar la configuración sobre una Debian ya instalada con `replicar.sh`.
+- Documentar la estructura para futuros mantenimientos.
+
+El proyecto nace de congelar el entorno de trabajo actual (i3 + zsh + micro + STK + `atajos`) en un artefacto liviano (~450–650 MB ISO, ~180–350 MB RAM según perfil).
+
+## 2. Estructura del repositorio
+
+```
+Deb4me/
+├── build.sh                # Configura live-build y genera la ISO + SHA256SUMS
+├── VERSION                 # Versión (0.3.2)
+├── README.md
+├── config/                 # Overlays de live-build (copiados a build/config/)
+│   ├── package-lists/      # Listas .list.chroot por perfil
+│   ├── includes.chroot/    # Archivos que entran en rootfs (etc, skel, hooks)
+│   └── includes.binary/    # Plantillas GRUB/Syslinux (generadas por hook)
+├── perfiles/
+│   ├── common/             # Configuración compartida (ambos perfiles)
+│   ├── estandar/           # Alacritty + PulseAudio + NetworkManager
+│   └── minimo/             # xterm + ALSA + nmcli (GPU sin OpenGL)
+├── herramientas/
+│   ├── atajos              # Gestor fzf (lista, preview, submenús con color)
+│   ├── bienvenida          # TUI primer arranque + marcador
+│   ├── stk                 # Wrapper STK + entorno Deb4me
+│   ├── replicar.sh         # Aplica config sobre Debian ya instalada
+│   ├── aplicar-perfil.sh   # Aplica perfil a rootfs o sistema vivo
+│   ├── deb4me-perfil       # Menú fzf para cambiar de perfil en caliente
+│   ├── deb4me-session      # Sesión X propia (LightDM user-session=deb4me)
+│   ├── deb4me-instalar     # Instalador interactivo al disco (BIOS+UEFI)
+│   └── deb4me-config-instalacion # Configuración guiada tras instalar
+├── perfiles/common/usr/share/xsessions/deb4me.desktop
+├── vendor/stk/             # Copia de STK v7.1.x sin parchear
+└── docs/
+    ├── GUIA-DE-INICIO.md   # Primeros 10 minutos (primer arranque)
+    ├── ATAJOS.md          # Chuleta completa (fuente de datos de atajos)
+    ├── CONFIGURACION.md   # Archivos, perfiles y comportamiento (este repo)
+    └── ARQUITECTURA.md    # Este archivo: cómo se construye la ISO
+```
+
+## 3. Configuración de live-build (`build.sh`)
+
+### 3.1 Requisitos previos
+
+```sh
+sudo apt install live-build debootstrap xorriso squashfs-tools \
+    grub-efi-amd64 syslinux-common
+```
+
+### 3.2 Ejecutar
+
+```sh
+cd /ruta/a/Deb4me
+sudo ./build.sh
+```
+
+Entregables:
+- `../Deb4me-0.3.2-amd64.iso` (BIOS + UEFI híbrida)
+- `SHA256SUMS` al lado de la ISO
+
+### 3.3 Opciones de `build.sh`
+
+| Opción | Efecto |
+|---|---|
+| `--config-only` | Prepara el directorio de live-build sin construir la ISO |
+| `--clean` | Borra `build/` y `build.log` |
+| `--help` | Muestra ayuda |
+
+### 3.4 Variables de entorno
+
+- `BUILD_DIR` — Directorio de trabajo de live-build (por defecto `./build`)
+- `OUT_DIR` — Donde se guarda la ISO final (por defecto `./`)
+- `LOG` — Archivo de registro (`./build.log`)
+
+### 3.5 Hooks clave
+
+- **`config/hooks/normal/0900-deb4me-boot.binary`**: Ejecuta `generar_menu.sh` al final de la fase `binary`, generando `boot/grub/grub.cfg`, `boot/grub/loopback.cfg` e `isolinux/isolinux.cfg` con **4 opciones claras**: Probar Estándar, Probar Mínimo, Instalar en el disco y Persistencia (USB).
+- **`config/includes.chroot/usr/lib/live/config/1160-deb4me`**: Hook `live-config` que aplica el perfil. Lee `/proc/cmdline` y aplica:
+  - `deb4me.profile=estandar` o `deb4me.profile=minimo`
+  - `deb4me.kbd=es|us` para teclado
+  - `deb4me.install=1` para modo "Instalar al disco": el hook marca `/etc/deb4me/instalar` y `deb4me-session` lanza automáticamente `sudo deb4me-instalar` en una terminal.
+  - Escribe un `/etc/lightdm/lightdm.conf` mínimo y limpio (`[Seat:*]` con `autologin-user`, `autologin-user-timeout=0`, `autologin-session=deb4me` y `user-session=deb4me`) para no depender de las líneas comentadas con espacios de Debian.
+- **Sesión X**: LightDM arranca `user-session=deb4me` (`/usr/share/xsessions/deb4me.desktop` → `/usr/local/bin/deb4me-session`), que ejecuta i3 y abre la guía/asistente correspondiente. `~/.xsession` queda solo como respaldo para `startx`.
+- **`config/includes.chroot/etc/sudoers.d/deb4me`**: Permite `sudo` sin contraseña al usuario `deb4me` en la **ISO viva** (modo 0440). El sistema instalado genera su propio `/etc/sudoers.d/deb4me` con el usuario elegido y contraseña normal.
+- **Usuario `deb4me`**: en live-build 13 ya no existen `--username`/`--hostname`; se fijan con `--bootappend-live "username=deb4me hostname=deb4me"` y en los menús de arranque (`generar_menu.sh`).
+
+## 4. Perfiles
+
+### 4.1 Perfil `estandar` (por defecto)
+
+- **Recursos**: Alacritty (terminal), PulseAudio (audio), NetworkManager (red sin applet).
+- **Paquetes extra**: `alacritty pulseaudio pulseaudio-utils`
+- **i3config**: Usa `pactl` para volumen; `nmcli`/`nmtui` para red; menú `Win+Shift+p` con sistema + atajos/guías/red.
+- **Memoria estimada**: ~250–350 MB RAM en reposo.
+- **ISO**: Incluye `alacritty`, `pulseaudio`, `network-manager`.
+
+### 4.2 Perfil `minimo` (equipos antiguos)
+
+- **Recursos**: `xterm`/`stterm` (sin OpenGL), ALSA (audio), `nmcli` (red).
+- **i3config**: Usa `amixer` para volumen; red solo por comando.
+- **Memoria estimada**: ~180–250 MB RAM en reposo.
+- **ISO**: No incluye `alacritty`, `pulseaudio`, `network-manager` (ya están en base por si se cambia de perfil después).
+
+### 4.3 Cambio de perfil en caliente
+
+```sh
+deb4me-perfil     # menú fzf: Estándar / Mínimo
+deb4me-perfil estandar
+deb4me-perfil minimo
+```
+
+El script `aplicar-perfil.sh` copia `/etc/skel`, ajusta `i3/config`, `zsh`, `lightdm`, y reinicia la sesión (se sugiere `Win+Shift+r`).
+
+## 5. Herramientas incluidas
+
+| Herramienta | Propósito |
+|---|---|
+| `atajos` | Gestor fzf de atajos (lista con resaltado negrita/amarillo, vista previa, menú de acciones). |
+| `bienvenida` | TUI de primer arranque (marcador `~/.config/bienvenida/visto`), reabrible con `bienvenida --force`. |
+| `stk` | Wrapper que ofrece menú "Entorno": Abrir STK, atajos, guías, perfil, replicar. |
+| `replicar.sh` | Aplica `i3`, `zsh`, `.config`, herramientas sobre una Debian instalada (solo archivos, sin particionar). |
+| `aplicar-perfil.sh` | Aplica un perfil (`minimo`/`estandar`) a un rootfs o el sistema vivo; valida con `i3 -C` y `zsh -n`. |
+| `deb4me-perfil` | Menú fzf para cambiar de perfil en caliente. |
+| `deb4me-session` | Sesión X propia lanzada por LightDM (`deb4me.desktop`): entorno del perfil + i3 + guía/asistente automático. |
+| `deb4me-instalar` | Instalador interactivo al disco: pregunta idioma/teclado, red, perfil, disco, usuario y contraseña; confirmación `YES`. También acepta `--dry-run`/`--ejecutar`, `--usuario`, `--password`, `--perfil`, `--lang`, `--kbd`. |
+| `deb4me-config-instalacion` | Configuración guiada tras instalar: idioma/teclado, red/WiFi, STK, `~/bin/atajos` + alias, y elección Thunar/ranger. Se abre sola la 1ª sesión (`~/.config/deb4me/configurado`) y con `Win+c`. |
+| `deb4me-archivos` | Lanza Thunar si está instalado (opcional), si no ranger (`Win+g`). |
+| `deb4me-extras` | Menú fzf para instalar paquetes opcionales (Thunar, Firefox, Geany) bajo demanda. |
+| `deb4me-replicar` | Acceso directo a `replicar.sh` (usado por el wrapper `stk`). |
+| `deb4me-configurar` | Gestor alterno de configuración: **WiFi primero**, reparar/completar paquetes, perfil, guías, STK. Se puede abrir desde terminal; `Win+c` abre la configuración guiada. |
+
+**Paquetes opcionales:** Thunar **no** está en `config/package-lists/`; se instala desde `deb4me-extras` o con `sudo apt install thunar`, sin obligar a reconstruir el ISO ni cargar el perfil Mínimo.
+
+## 6. Documentación del usuario
+
+| Documento | Contenido |
+|---|---|
+| `docs/GUIA-DE-INICIO.md` | 10 minutos: iniciación rápida, teclado, perfil, red, contraseña, guías, STK, no volver a mostrar. |
+| `docs/ATAJOS.md` | Chuleta completa: 81 atajos con categorías, descripciones, y resaltado ANSI documentado. |
+| `docs/CONFIGURACION.md` | Archivos de configuración, comportamiento del sistema y del gestor (resumen de esta conversación). |
+| `docs/ARQUITECTURA.md` | Este archivo: cómo se construye la ISO y cómo funcionan los perfiles. |
+
+## 7. Aplicar sobre Debian ya instalada (sin ISO)
+
+```sh
+# 1. Simulación (no escribe nada; recomendado primero)
+sudo ./herramientas/replicar.sh --perfil estandar --dry-run
+
+# 2. Aplicación real
+sudo ./herramientas/replicar.sh --perfil estandar --usuario tu_usuario
+# O mínimo:
+sudo ./herramientas/replicar.sh --perfil minimo --usuario tu_usuario
+```
+
+El script:
+1. Copia `$REPO/perfiles`, `$REPO/herramientas`, `$REPO/docs` y `vendor/stk` a `/usr/local/share/deb4me`.
+2. Ejecuta `aplicar-perfil.sh`, que escribe `/etc/deb4me/profile`, `/etc/skel`, `/usr/local/bin` y los archivos de `~/.config` que difieren.
+3. **Respalda** cada archivo sobrescrito en `/var/backups/deb4me-<fecha>/`.
+4. En sistema vivo **NO toca** `/etc/lightdm/lightdm.conf` ni `/etc/sudoers.d` (salvo `--autologin`), ni Samba, ni el shell del usuario.
+5. Valida `bash -n` / `zsh -n` / `i3 -C`.
+
+Evita `--paquetes` en un host con servicios en producción: instalaría también paquetes del ISO (`live-boot`, `linux-image-amd64`, etc.).
+
+## 8. Cambiar de perfil en un sistema ya configurado
+
+```sh
+deb4me-perfil     # menú fzf: elegir Mínimo o Estándar
+# o bien:
+deb4me-perfil minimo
+deb4me-perfil estandar
+```
+
+Cambia `/etc/deb4me/profile`, reposiciona `TERMINAL`, y recarga `i3`/`zsh`.
+
+## 9. Instalador de texto (`deb4me-instalar`)
+
+```sh
+# Asistente interactivo completo (lo que abre "Instalar al disco"):
+sudo deb4me-instalar
+
+# Modo simulación por disco (recomendado primero):
+sudo deb4me-instalar --dry-run /dev/sdx
+
+# Instalación no interactiva (además pide confirmación YES):
+sudo deb4me-instalar --ejecutar --perfil estandar \
+    --usuario deb4me --password 'clave' --lang es_ES.UTF-8 --kbd es /dev/sdx
+```
+
+En modo asistente pregunta, antes de tocar el disco: idioma y teclado, red/WiFi
+(`nmcli` + fzf), perfil, disco destino (omitiendo el medio de arranque vivo),
+usuario y contraseña. Crea particiones GPT (**BIOS Boot 1 MB + EFI 512 MB +
+raíz ext4**), ejecuta `debootstrap` trixie, copia **todo**
+`/usr/local/share/deb4me` (incluido `config/package-lists/`, `herramientas/`,
+`docs/` y `stk/`), instala los paquetes base + perfil + GRUB, aplica el perfil,
+genera locale y teclado, crea el usuario con su contraseña y `sudo`, activa
+`autologin` con `user-session=deb4me` (escribiendo un `lightdm.conf` mínimo con
+`autologin-session=deb4me`, sin depender de comentarios) y configura GRUB para
+BIOS y UEFI. El home del usuario instalado se rellena con **todo `/etc/skel`**
+(dotfiles, `ATAJOS.md`), `GUIA-DE-INICIO.md`, `~/bin/atajos`, `~/bin/stk`,
+`~/bin/deb4me-config-instalacion` y la copia editable `~/STK/` (sin `.git`), de
+modo que no parece vacío aunque la configuración sea oculta (`.config`). **No
+toca el servidor Samba** porque solo trabaja sobre el disco destino.
+
+La ISO viva incluye las herramientas necesarias para el instalador
+(`debootstrap`, `gpgv`, `dosfstools`, `parted`, `grub-pc-bin`,
+`grub-efi-amd64-bin`, `grub2-common`) y el usuario `deb4me` tiene `sudo`
+NOPASSWD en la sesión viva.
+
+Al entrar por primera vez en el sistema instalado, `deb4me-session` detecta que
+no existe `~/.config/deb4me/configurado` y abre automáticamente
+`deb4me-config-instalacion` en una terminal (idioma/teclado, red, STK, atajos y
+Thunar/ranger).
+
+## 10. Integración con STK
+
+STK v7.1.x se incluye en `vendor/stk/` sin parchear. El wrapper `/usr/local/bin/stk` ofrece un menú fzf "Entorno" con:
+
+1. Abrir STK (`sudo stk.sh`)
+2. Atajos (`atajos`)
+3. Guía de iniciación (`bienvenida --force`)
+4. Guías del sistema (`deb4me-guias`)
+5. Cambiar perfil (`deb4me-perfil`)
+6. Replicar en otra Debian (`replicar.sh`)
+7. Salir
+
+Además, `Win+Shift+p` en i3 gana `[a] atajos`, `[g] guías`, `[w] bienvenida`, `[n] red` y `STK` delega al wrapper. No se modifica `stk.sh`, así las actualizaciones upstream no rompen nada.
+
+## 11. Resolución de problemas de arranque
+
+| Síntoma | Causa probable | Solución |
+|---|---|---|
+| BIOS muestra `isolinux>` o «menu.c32 not found» | Menú Syslinux usa un módulo que live-build no copia | Usar `UI vesamenu.c32` (ya corregido en `generar_menu.sh`) |
+| No aparece ningún menú en UEFI | Secure Boot activo rechaza GRUB no firmado | Desactivar Secure Boot en la BIOS/UEFI |
+| Arranca el kernel pero se queda cargando | `quiet` oculta el error | Los menús ya no usan `quiet`; leer el mensaje en pantalla |
+| Arranca pero pide usuario/contraseña | Falta `username=deb4me` en cmdline | Ya se pasa en `--bootappend-live` y en los 4 menús |
+| Arranca desde Ventoy sin menú | Ventoy usa `loopback.cfg` | Usar `boot/grub/loopback.cfg` (generado automáticamente) |
+| GRUB dice `file not found` | Falta `/live/vmlinuz` o `/live/initrd.img` | `generar_menu.sh` crea los enlaces estables; verificar con `xorriso -indev ISO -find /live` |
+
+Para verificar una ISO sin arrancarla:
+
+```sh
+./tests/validar.sh
+xorriso -indev ../Deb4me-0.3.2-amd64.iso -report_el_torito plain
+grep -iE 'samba|smbd|nmbd' build/binary/live/filesystem.packages || echo "Sin Samba"
+```
+
+## 12. Historial de versiones
+
+### 0.3.2 — Menú claro y home instalado completo
+
+- **Menú de arranque simplificado a 4 opciones**: Probar Estándar, Probar Mínimo, Instalar en el disco y Persistencia (se elimina la entrada redundante Mínimo+Persistencia y el submenú GRUB «Otras opciones»).
+- **Instalador**: escribe un `lightdm.conf` mínimo con `autologin-user`, `autologin-session=deb4me` y `user-session=deb4me` (corrige que antes no se añadía `autologin-user` por el formato `# autologin-user = ...` de Debian 13). Copia todo `/etc/skel`, crea `~/STK/` y los accesos visibles `~/bin/atajos`, `~/bin/stk`, `~/bin/deb4me-config-instalacion` y `~/GUIA-DE-INICIO.md`.
+- **Visible en home**: `aplicar-perfil.sh` y la ISO viva también instalan esos accesos visibles en `/etc/skel` (y en el home del usuario vivo), además de `ATAJOS.md`.
+- **Sesión**: `deb4me-session` prefiere `xterm` para lanzar instalador/configuración/bienvenida, más fiable que `i3-sensible-terminal` en una ISO/VM.
+- **Replicar**: `replicar.sh --autologin` robustece los `sed` para el formato con espacios de `lightdm.conf` y añade `autologin-user` si falta.
+
+### 0.3.1 — Sesión propia, instalador interactivo y wizard funcional
+
+- **Sesión X propia**: LightDM `user-session=deb4me` (`deb4me.desktop` → `deb4me-session`). Corrige el fallo por el que `~/.xsession` nunca se ejecutaba (LightDM lanzaba `i3` directamente y no abría nada).
+- **Instalador automático desde el menú**: la entrada «Instalar Deb4me en el disco» (`deb4me.install=1`) abre `sudo deb4me-instalar` al iniciar sesión; el asistente pregunta idioma/teclado, red/WiFi, perfil, disco, usuario y contraseña y pide `YES` antes de borrar.
+- **Wizard post-instalación**: `deb4me-config-instalacion` corregido y lanzado en la primera sesión del sistema instalado (marcador `~/.config/deb4me/configurado`): idioma/teclado, red, STK, atajos+alias, Thunar/ranger. `Win+c` lo abre.
+- **Instalador al disco**: contraseña real (antes fijaba `deb4me`), locale+teclado persistentes, `lightdm.conf` robusto, `/etc/skel` del perfil elegido sin restos, GRUB BIOS+UEFI con respaldo extraíble.
+- **ISO viva**: añadidos `grub-common/grub2-common/grub-efi-amd64-bin/grub-pc-bin`, `gpgv`, `initramfs-tools`, `wpasupplicant`, `xserver-xorg` y `lightdm-gtk-greeter`; `sudoers.d/deb4me` en modo 0440 y NOPASSWD solo en vivo.
+
+### 0.3.0 — Configuración post-instalación automática
+
+- **Script de configuración**: `deb4me-config-instalacion` (lanzado automáticamente al entrar) configura: idioma/teclado, red/WiFi, repo STK, script de atajos con alias, y elección de gestor de archivos (Thunar/ranger).
+- Problema detectado en pruebas: `.xsession` no se ejecutaba con `user-session=i3` y la entrada de instalación no lanzaba nada; corregido en 0.3.1.
+
+### 0.2.0 — Arranque corregido, instalador completo y gestor de configuración
+
+- **Arranque BIOS/UEFI**: `isolinux.cfg` usa `UI vesamenu.c32` (live-build no incluye `menu.c32`), `insmod part_gpt`, menús sin `quiet` para ver errores.
+- **Instalador al disco**: el ISO incluye ahora `config/` dentro de `/usr/local/share/deb4me`, con lo que `deb4me-instalar` instala **todos** los paquetes del proyecto; GPT con partición BIOS Boot 1 MB + EFI 512 MB + raíz ext4; `sudoers.d`, comprobación de listas y desmontaje seguro.
+- **Gestión tras instalar**: `deb4me-configurar` empieza por **WiFi por teclado** (`nmcli`/fzf, sin applet ni ratón), permite reparar/completar la instalación, cambiar perfil y abrir guías/STK/atajos.
+- **Thunar opcional**: fuera de las listas; `Win+g` abre Thunar si se instaló, si no ranger; instalar con `deb4me-extras`.
+- **Otros**: `/etc/skel` precargado antes de crear `deb4me`; `user-setup` explícito; `deb4me-replicar` para la opción 6 de `stk`; `validar.sh` ampliado.
+
+### 0.1.0 — Primera construcción
+
+- Estructura base, dos perfiles, hooks live-config/binary, STK sin parchear, `atajos`, `bienvenida` y documentación.
+
+## 13. Futuras mejoras (cuando haya tiempo)
+
+- Añadir soporte 32-bit (i386) basándose en Debian 12.
+- Integrar Calamares o el instalador de texto como alternativa gráfica.
+- Añadir módulo de persistencia live (`persistence.conf`).
+- Soporte multi-idioma en la guía de iniciación.
+- Embalar `starship.toml` por hardware (GPU antigua vs moderna).
+
+---
+
+*Este documento es la fuente de verdad para la estructura de la ISO. Cuando alguien pregunte "¿cómo se construye Deb4me?", remitir a `docs/ARQUITECTURA.md`.*

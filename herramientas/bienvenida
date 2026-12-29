@@ -1,0 +1,169 @@
+#!/usr/bin/env bash
+# bienvenida — Guía de iniciación de Deb4me con fzf
+# Se abre sola en el primer arranque; reabrir: bienvenida --force
+# Requiere: fzf, micro. Opcional: stk, deb4me-perfil, nmcli.
+
+unset NO_COLOR
+FZF_COLORES="${FZF_COLORES:-border:#ff5555,pointer:#92ff92,header:#5fb2ff,label:#5fb2ff,prompt:#5fb2ff,marker:#92ff92,fg+:-1:bold,bg+:236,hl:-1:underline,hl+:-1:bold:underline}"
+ATAJO_ON="$(printf '\033[1;93m')"
+ATAJO_OFF="$(printf '\033[0m')"
+TITULO_ON="$(printf '\033[1;36m')"
+TITULO_OFF="$(printf '\033[0m')"
+ERROR_ON="$(printf '\033[1;31m')"
+ERROR_OFF="$(printf '\033[0m')"
+EDITOR="${EDITOR:-micro}"
+MARCA="${HOME}/.config/bienvenida/visto"
+DOC_DIR="${DEB4ME_DOC_DIR:-/usr/local/share/doc/deb4me}"
+STK_DIR="${STK_DIR:-/usr/local/share/deb4me/stk}"
+
+aviso() { printf '%s[bienvenida]%s %s\n' "$TITULO_ON" "$TITULO_OFF" "$*"; }
+error() { printf '%s[bienvenida]%s %s\n' "$ERROR_ON" "$ERROR_OFF" "$*" >&2; }
+
+opciones() {
+    cat <<EOF
+1. ${ATAJO_ON}▶ Iniciación rápida${ATAJO_OFF} · los 12 atajos esenciales
+2. ${ATAJO_ON}Configurar teclado${ATAJO_OFF} · es / en / ...
+3. ${ATAJO_ON}Elegir perfil de recursos${ATAJO_OFF} · Mínimo o Estándar
+4. ${ATAJO_ON}Red sin applet${ATAJO_OFF} · nmcli / nmtui
+5. ${ATAJO_ON}Contraseña y autologin${ATAJO_OFF} · usuario y lightdm
+6. ${ATAJO_ON}Abrir guías${ATAJO_OFF} · inicio, atajos y configuración
+7. ${ATAJO_ON}Abrir STK${ATAJO_OFF} · gestor general del sistema
+8. ${ATAJO_ON}Gestor gráfico (opcional)${ATAJO_OFF} · instalar Thunar bajo demanda
+9. ${ATAJO_ON}✓ No volver a mostrar${ATAJO_OFF} · crea el marcador
+EOF
+}
+
+detalle() {
+    case "${1%%.*}" in
+        1) printf '%sIniciación rápida%s\n\n' "$TITULO_ON" "$TITULO_OFF"
+           printf 'Win = Mod4 (tecla Windows). Teclado español: la tecla de la derecha es ñ.\n'
+           printf 'En i3, k = abajo y l = arriba (patrón girado, no Vim).\n\n'
+           printf '%s12 atajos esenciales:%s\n' "$TITULO_ON" "$TITULO_OFF"
+           printf '  %sWin + Enter%s  Terminal\n' "$ATAJO_ON" "$ATAJO_OFF"
+           printf '  %sWin + d%s      Lanzador dmenu\n' "$ATAJO_ON" "$ATAJO_OFF"
+           printf '  %sWin + a%s      Ranger (gestor de archivos)\n' "$ATAJO_ON" "$ATAJO_OFF"
+           printf '  %sWin + q%s      Cerrar ventana\n' "$ATAJO_ON" "$ATAJO_OFF"
+           printf '  %sWin + j/k/l/ñ%s  Mover foco izq/abajo/arriba/der\n' "$ATAJO_ON" "$ATAJO_OFF"
+           printf '  %sWin + 1…0%s    Escritorios (1: Base … 5: Inco)\n' "$ATAJO_ON" "$ATAJO_OFF"
+           printf '  %sAlt + Tab%s    Selector de ventanas (rofi)\n' "$ATAJO_ON" "$ATAJO_OFF"
+           printf '  %sWin + Shift + p%s  Menú de sistema y herramientas\n' "$ATAJO_ON" "$ATAJO_OFF"
+           printf '\nEscribe %satajos%s y busca cualquier tecla: la lista muestra la acción\n' "$ATAJO_ON" "$ATAJO_OFF"
+           printf 'y permite ejecutarla, copiarla o abrir su archivo de configuración.\n' ;;
+        2) printf '%sConfigurar teclado%s\n\n' "$TITULO_ON" "$TITULO_OFF"
+           printf 'Deb4me arranca con layout es (modelo pc105 en /etc/default/keyboard).\n'
+           printf 'Para cambiarlo solo para la sesión actual:\n'
+           printf '  %ssetxkbmap -layout us%s\n' "$ATAJO_ON" "$ATAJO_OFF"
+           printf 'Para hacerlo permanente, edita /etc/default/keyboard como root:\n'
+           printf '  %ssudo micro /etc/default/keyboard%s\n' "$ATAJO_ON" "$ATAJO_OFF"
+           printf 'También puedes arrancar la ISO con %sdeb4me.kbd=us%s.\n' "$ATAJO_ON" "$ATAJO_OFF" ;;
+        3) printf '%sElegir perfil de recursos%s\n\n' "$TITULO_ON" "$TITULO_OFF"
+           printf 'La ISO trae ambos perfiles; eliges uno en el menú de arranque o después:\n'
+           printf '  %sEstándar liviano%s → Alacritty, PulseAudio, NetworkManager\n' "$ATAJO_ON" "$ATAJO_OFF"
+           printf '  %sMínimo%s           → xterm, ALSA, nmcli (GPU sin OpenGL)\n' "$ATAJO_ON" "$ATAJO_OFF"
+           printf 'Cambiar en caliente (requiere sudo): %sdeb4me-perfil%s\n' "$ATAJO_ON" "$ATAJO_OFF" ;;
+        4) printf '%sRed sin applet%s\n\n' "$TITULO_ON" "$TITULO_OFF"
+           printf 'Deb4me no usa nm-applet: la red se gestiona desde la terminal.\n'
+           printf '  %snmcli device wifi list%s\n' "$ATAJO_ON" "$ATAJO_OFF"
+           printf '  %snmcli device wifi connect "SSID" password "CLAVE"%s\n' "$ATAJO_ON" "$ATAJO_OFF"
+           printf '  %snmtui%s  (interfaz de texto)\n' "$ATAJO_ON" "$ATAJO_OFF"
+           printf 'También: %sWin + Shift + p%s → %sn%s abre nmtui.\n' "$ATAJO_ON" "$ATAJO_OFF" "$ATAJO_ON" "$ATAJO_OFF" ;;
+        5) printf '%sContraseña y autologin%s\n\n' "$TITULO_ON" "$TITULO_OFF"
+           printf 'Cambiar la contraseña del usuario: %spasswd%s\n' "$ATAJO_ON" "$ATAJO_OFF"
+           printf 'El autologin está en /etc/lightdm/lightdm.conf:\n'
+           printf '  %ssudo micro /etc/lightdm/lightdm.conf%s\n' "$ATAJO_ON" "$ATAJO_OFF"
+           printf 'Para desactivarlo, comenta %sautologin-user=deb4me%s.\n' "$ATAJO_ON" "$ATAJO_OFF" ;;
+        6) printf '%sGuías del sistema%s\n\n' "$TITULO_ON" "$TITULO_OFF"
+           printf '  GUIA-DE-INICIO.md · primeros 10 minutos\n'
+           printf '  ATAJOS.md · chuleta completa (fuente de atajos)\n'
+           printf '  CONFIGURACION.md · archivos y comportamiento\n'
+           printf '  ARQUITECTURA.md · ISO, perfiles y construcción\n' ;;
+        7) printf '%sSTK — gestor general%s\n\n' "$TITULO_ON" "$TITULO_OFF"
+           printf 'STK v7.1.x sin parchear, en %s/stk%s.\n' "$STK_DIR" ""
+           printf 'Se abre con %ssudo stk%s o desde el menú %sWin + Shift + p → [a] → STK%s.\n' \
+               "$ATAJO_ON" "$ATAJO_OFF" "$ATAJO_ON" "$ATAJO_OFF" ;;
+        8) printf '%sGestor gráfico (opcional)%s\n\n' "$TITULO_ON" "$TITULO_OFF"
+           printf 'Win + g abre Thunar si está instalado; si no, abre ranger en la terminal.\n'
+           printf 'Thunar NO viene en el ISO (para mantenerlo liviano). Instalarlo:\n'
+           printf '  %sdeb4me-extras%s  o  %ssudo apt install thunar%s\n' \
+               "$ATAJO_ON" "$ATAJO_OFF" "$ATAJO_ON" "$ATAJO_OFF" ;;
+        9) printf '%sNo volver a mostrar%s\n\n' "$TITULO_ON" "$TITULO_OFF"
+           printf 'Crea %s y no se abre automáticamente al entrar a i3.\n' "$MARCA"
+           printf 'Puedes volver a abrirla cuando quieras con %sbienvenida --force%s.\n' "$ATAJO_ON" "$ATAJO_OFF" ;;
+    esac
+}
+
+seccion_iniciacion() {
+    # Vista de lectura: mismas tonalidades que atajos
+    local filas
+    filas=$(cat <<EOF
+1. ${ATAJO_ON}Win + Enter${ATAJO_OFF} │ Terminal (Alacritty o xterm según perfil)
+2. ${ATAJO_ON}Win + d${ATAJO_OFF} │ Lanzador de aplicaciones (dmenu)
+3. ${ATAJO_ON}Win + a${ATAJO_OFF} │ Ranger en la terminal
+4. ${ATAJO_ON}Win + b${ATAJO_OFF} │ Firefox (si está instalado)
+5. ${ATAJO_ON}Win + q${ATAJO_OFF} │ Cerrar ventana activa
+6. ${ATAJO_ON}Win + j / k / l / ñ${ATAJO_OFF} │ Foco: izquierda / abajo / arriba / derecha
+7. ${ATAJO_ON}Win + 1 … 0${ATAJO_OFF} │ Ir al escritorio (1: Base … 5: Inco)
+8. ${ATAJO_ON}Win + Shift + 1 … 0${ATAJO_OFF} │ Enviar ventana a ese escritorio
+9. ${ATAJO_ON}Alt + Tab${ATAJO_OFF} │ Selector visual de ventanas (rofi)
+10. ${ATAJO_ON}Win + Tab${ATAJO_OFF} │ Alternar últimos dos escritorios
+11. ${ATAJO_ON}Win + Shift + p${ATAJO_OFF} │ Menú de sistema y herramientas Deb4me
+12. ${ATAJO_ON}atajos${ATAJO_OFF} │ Buscar y ejecutar cualquier atajo con fzf
+EOF
+)
+    printf '%s\n' "$filas" | fzf --ansi --reverse --height='85%' --border=rounded \
+        --margin=1,0,0,0 --prompt='Atajos > ' \
+        --header='Esc: volver al menú · Win+Shift+p → [a] atajos' \
+        --color="$FZF_COLORES" --no-multi >/dev/null 2>&1 || :
+}
+
+menu_principal() {
+    local sel
+    while true; do
+        sel=$(opciones | fzf --ansi --reverse --height='85%' --border=rounded \
+            --margin=1,0,0,0 --prompt='Deb4me > ' \
+            --header='Bienvenida · Esc: salir · reabrir con bienvenida --force' \
+            --preview "$0 --preview {1}" --preview-window='right:48%:wrap' \
+            --color="$FZF_COLORES" --no-multi) || break
+        case "${sel%%.*}" in
+            1) seccion_iniciacion ;;
+            2) i3-sensible-terminal -e sh -c 'sudo micro /etc/default/keyboard; echo "Aplica con: setxkbmap -layout $(grep XKBLAYOUT /etc/default/keyboard | cut -d\" -f2)"; read -r _' ;;
+            3) if command -v deb4me-perfil >/dev/null; then deb4me-perfil; else aviso "deb4me-perfil no está instalado"; fi ;;
+            4) i3-sensible-terminal -e nmtui ;;
+            5) i3-sensible-terminal -e sh -c 'passwd; echo; echo "Autologin: /etc/lightdm/lightdm.conf"; read -r _' ;;
+            6) deb4me-guias ;;
+            7) stk --directo ;;
+            8) exec deb4me-extras ;;
+            9) mkdir -p "${MARCA%/*}"; : > "$MARCA"; aviso "Marcador creado. Hasta luego."; break ;;
+        esac
+    done
+}
+
+case "${1:-}" in
+    --preview)
+        detalle "${2:-}"; exit 0 ;;
+    --show)
+        detalle 1; exit 0 ;;
+    --force)
+        menu_principal; exit 0 ;;
+    --reset)
+        rm -f "$MARCA"; aviso "Marcador eliminado: se mostrará en el próximo inicio"; exit 0 ;;
+    -h|--help)
+        cat <<EOF
+bienvenida — guía de iniciación de Deb4me con fzf
+
+Uso: bienvenida [opciones]
+  (sin opciones)  Solo se muestra si no existe ~/.config/bienvenida/visto
+  --force         Abre siempre el menú
+  --show          Muestra la iniciación rápida por stdout
+  --reset         Borra el marcador de primer arranque
+  --preview N     Uso interno (vista previa de fzf)
+EOF
+        exit 0 ;;
+    *) ;;
+esac
+
+if [ -f "$MARCA" ]; then
+    aviso "Guía ya vista (usa 'bienvenida --force' para reabrirla)"
+    exit 0
+fi
+menu_principal

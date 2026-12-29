@@ -1,0 +1,3 @@
+# Deb4me — paquetes del perfil Mínimo
+# xterm y alsa-utils ya están en deb4me.base.list.chroot.
+# Sin OpenGL, sin PulseAudio: máxima compatibilidad en equipos antiguos.

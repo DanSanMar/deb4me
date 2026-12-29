@@ -1,0 +1,64 @@
+#!/bin/sh
+# Hook de live-config de Deb4me: aplica el perfil elegido en el arranque
+# Se ejecuta antes de lightdm (1150-xserver / 1200-...).
+
+DEB4ME_BASE=/usr/local/share/deb4me
+APLICAR="$DEB4ME_BASE/herramientas/aplicar-perfil.sh"
+[ -f "$APLICAR" ] || exit 0
+
+CMDLINE="$(cat /proc/cmdline 2>/dev/null || true)"
+
+perfil="estandar"
+for arg in $CMDLINE; do
+    case "$arg" in
+        deb4me.profile=*) perfil="${arg#deb4me.profile=}" ;;
+        deb4me.kbd=*)     kbd="${arg#deb4me.kbd=}" ;;
+        deb4me.install=1) instalador=1 ;;
+    esac
+done
+
+case "$perfil" in
+    minimo|estandar) ;;
+    *) perfil="estandar" ;;
+esac
+
+"$APLICAR" "$perfil" / || true
+
+# El usuario live lo crea live-config con bash; Deb4me usa zsh por defecto
+if id deb4me >/dev/null 2>&1 && [ -x /usr/bin/zsh ]; then
+    usermod -s /usr/bin/zsh deb4me 2>/dev/null || true
+fi
+
+# Teclado desde la línea de arranque (deb4me.kbd=us|es|...)
+if [ -n "${kbd:-}" ]; then
+    case "$kbd" in
+        [a-z][a-z])
+            sed -i "s/^XKBLAYOUT=.*/XKBLAYOUT=\"$kbd\"/" /etc/default/keyboard 2>/dev/null || true
+            [ -n "${DISPLAY:-}" ] && setxkbmap -layout "$kbd" 2>/dev/null || true
+            ;;
+    esac
+fi
+
+# Autologin: el usuario creado por live-build es deb4me.
+# user-session=deb4me usa nuestra sesión (deb4me.desktop -> deb4me-session),
+# que aplica el entorno y abre la guía/configuración inicial.
+# Se escribe un archivo mínimo y limpio para no depender del formato comentado
+# de la configuración de Debian/lightdm.
+LIGHTDM=/etc/lightdm/lightdm.conf
+mkdir -p /etc/lightdm
+cat > "$LIGHTDM" <<'EOF'
+[LightDM]
+[Seat:*]
+autologin-user=deb4me
+autologin-user-timeout=0
+autologin-session=deb4me
+user-session=deb4me
+EOF
+
+if [ "${instalador:-0}" = 1 ]; then
+    mkdir -p /etc/deb4me
+    : > /etc/deb4me/instalar
+    printf '\nDeb4me: arranque con "Instalar al disco". El instalador se abrirá al iniciar sesión.\n' >> /etc/motd
+fi
+
+printf '[deb4me] Perfil de arranque: %s\n' "$perfil" >> /var/log/deb4me.log 2>/dev/null || true

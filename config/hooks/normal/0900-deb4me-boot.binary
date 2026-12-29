@@ -1,0 +1,15 @@
+#!/bin/sh
+# Hook binary de Deb4me: genera los menús GRUB y Syslinux del ISO
+# Se ejecuta al final de la fase binary de live-build, sobre el host.
+# live-build ejecuta los hooks con cwd=$BUILD_DIR/binary y $0=../config/hooks/normal/...
+set -e
+
+HOOK_DIR="$(cd "$(dirname "$0")" && pwd)"
+BUILD_DIR="$(cd "$HOOK_DIR/../../.." && pwd)"
+[ -d "$BUILD_DIR/binary" ] || { echo "[deb4me] No encuentro $BUILD_DIR/binary" >&2; exit 1; }
+
+GEN="$BUILD_DIR/config/includes.chroot/usr/local/share/deb4me/herramientas/generar_menu.sh"
+[ -f "$GEN" ] || GEN="$(cd "$HOOK_DIR/../../../herramientas" && pwd)/generar_menu.sh"
+[ -f "$GEN" ] || { echo "[deb4me] No encuentro generar_menu.sh" >&2; exit 1; }
+
+bash "$GEN" "$BUILD_DIR/binary"

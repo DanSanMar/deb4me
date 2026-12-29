@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Deb4me (i3)
+Comment=Sesión i3 de Deb4me con configuración inicial guiada
+Exec=/usr/local/bin/deb4me-session
+TryExec=/usr/local/bin/deb4me-session
+Type=Application
+DesktopNames=i3

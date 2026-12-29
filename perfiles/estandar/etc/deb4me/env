@@ -1,0 +1,3 @@
+# Perfil activo de Deb4me (fuente para shells POSIX)
+DEB4ME_PROFILE=estandar
+TERMINAL=alacritty

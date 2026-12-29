@@ -1,0 +1,203 @@
+#!/usr/bin/env bash
+# deb4me-configurar — gestor de configuración de Deb4me tras instalar el ISO
+# Empieza por WiFi (sin applet ni ratón) y permite completar/reparar el sistema.
+# Uso: deb4me-configurar [--wifi] [--estado] [--marcar]
+
+unset NO_COLOR
+FZF_COLORES="${FZF_COLORES:-border:#ff5555,pointer:#92ff92,header:#5fb2ff,label:#5fb2ff,prompt:#5fb2ff,marker:#92ff92,fg+:-1:bold,bg+:236,hl:-1:underline,hl+:-1:bold:underline}"
+ATAJO_ON="$(printf '\033[1;93m')"
+ATAJO_OFF="$(printf '\033[0m')"
+TITULO_ON="$(printf '\033[1;36m')"
+TITULO_OFF="$(printf '\033[0m')"
+ERROR_ON="$(printf '\033[1;31m')"
+ERROR_OFF="$(printf '\033[0m')"
+MARCA="$HOME/.config/deb4me/configurado"
+DEB4ME_DIR="/usr/local/share/deb4me"
+SUDO="$( [ "$(id -u)" -eq 0 ] && printf '' || printf 'sudo' )"
+
+aviso()  { printf '%s[deb4me]%s %s\n' "$TITULO_ON" "$TITULO_OFF" "$*"; }
+error()  { printf '%s[deb4me]%s %s\n' "$ERROR_ON" "$ERROR_OFF" "$*" >&2; }
+pausa()  { printf '\nPulsa Enter para continuar...'; read -r _; }
+
+garantizar_red() {
+    if ! command -v nmcli >/dev/null 2>&1; then
+        printf 'No está instalado NetworkManager (nmcli).\n'
+        printf 'Para conectarte a WiFi sin applet necesitas el paquete network-manager.\n'
+        if [ -f "$DEB4ME_DIR/config/package-lists/deb4me.base.list.chroot" ]; then
+            printf 'Pulsa Enter para instalarlo, o Ctrl+C para cancelar: '
+            read -r _
+            $SUDO apt-get update && $SUDO apt-get install -y --no-install-recommends network-manager
+        else
+            error 'No encuentro las listas de paquetes de Deb4me. Usa la opción 2 del menú primero.'
+            pausa
+            return 1
+        fi
+    fi
+    $SUDO systemctl enable --now NetworkManager 2>/dev/null || true
+}
+
+configurar_wifi() {
+    clear
+    printf '%s=== Configurar WiFi / Red ===%s\n\n' "$TITULO_ON" "$TITULO_OFF"
+    garantizar_red || return 1
+
+    printf 'Dispositivos de red:\n'
+    nmcli -f DEVICE,TYPE,STATE,CONNECTION dev status
+    printf '\n'
+
+    local devices
+    devices="$(nmcli -t -f DEVICE,TYPE dev | awk -F: '$2=="wifi"{print $1}' || true)"
+    if [ -z "$devices" ]; then
+        printf 'No se detecta ninguna interfaz WiFi en este equipo.\n'
+        printf 'Si usas cable, ya debería estar conectada; comprueba con: nmcli dev status\n'
+        printf 'Para configurar red por texto avanzada: nmtui\n'
+        pausa
+        return 0
+    fi
+
+    local dev="${devices%%$'\n'*}"
+    printf 'Interfaz WiFi: %s\n' "$dev"
+    printf 'Buscando redes...\n'
+    nmcli dev wifi rescan ifname "$dev" >/dev/null 2>&1 || true
+    sleep 2
+
+    local redes sel ssid clave
+    redes="$(nmcli -t -f IN-USE,SSID,SIGNAL,SECURITY dev wifi list ifname "$dev" 2>/dev/null \
+        | awk -F: 'NF>=4 && $2!="" {printf "%s%s%s │ %s%% │ %s\n", \
+            ($1=="*"?"* ":"  "), "\033[1;93m", $2, $3, ($4=="--"?"abierta":"WPA")"\033[0m"}' \
+        | sort -u)"
+    if [ -z "$redes" ]; then
+        printf 'No se han encontrado redes. Prueba a acercarte al router o ejecuta nmtui.\n'
+        pausa
+        return 0
+    fi
+
+    sel="$(printf '%s\n' "$redes" | fzf --ansi --reverse --height='60%' --border=rounded \
+        --prompt='WiFi > ' --header='Elige red · Esc: cancelar · o pulsa 0 para abrir nmtui' \
+        --color="$FZF_COLORES" --no-multi)" || return 0
+
+    if [ "$sel" = "0" ]; then
+        i3-sensible-terminal -e nmtui 2>/dev/null || nmtui
+        return 0
+    fi
+
+    # Extraer SSID limpio desde la línea elegida (quitando ANSI y columna de señal)
+    ssid="$(printf '%s' "$sel" | sed 's/\x1b\[[0-9;]*m//g' | sed -E 's/^[* ]+ ([^│]+) │.*$/\1/' | sed 's/[[:space:]]*$//')"
+
+    printf '\nRed elegida: %s\n' "$ssid"
+    if printf '%s' "$sel" | grep -q 'abierta'; then
+        clave=""
+    else
+        read -rs -p 'Contraseña de la red (no se muestra): ' clave
+        printf '\n'
+    fi
+
+    if [ -n "$clave" ]; then
+        $SUDO nmcli dev wifi connect "$ssid" password "$clave" ifname "$dev"
+    else
+        $SUDO nmcli dev wifi connect "$ssid" ifname "$dev"
+    fi
+
+    printf '\nEstado de la conexión:\n'
+    nmcli -f DEVICE,TYPE,STATE,CONNECTION dev status
+    if ping -c 2 -W 2 1.1.1.1 >/dev/null 2>&1 || ping -c 2 -W 2 8.8.8.8 >/dev/null 2>&1; then
+        aviso 'Conectividad verificada. Ya tienes red.'
+    else
+        error 'Conectado al WiFi pero sin respuesta a ping; revisa la contraseña o el router.'
+    fi
+    pausa
+}
+
+completar_instalacion() {
+    clear
+    printf '%s=== Completar / reparar instalación de Deb4me ===%s\n\n' "$TITULO_ON" "$TITULO_OFF"
+    [ -d "$DEB4ME_DIR" ] || { error "No existe $DEB4ME_DIR"; pausa; return 1; }
+    printf 'Esto instala los paquetes de Deb4me y reaplica toda la configuración:\n'
+    printf '  i3, zsh, Starship, micro, ranger, fzf, zoxide, STK, atajos, guías...\n'
+    printf 'No formatea ni toca Samba.\n'
+    printf '\nPulsa Enter para continuar, o Ctrl+C para cancelar: '
+    read -r _
+
+    local repl="$DEB4ME_DIR/herramientas/replicar.sh"
+    if [ -f "$repl" ]; then
+        $SUDO bash "$repl" --paquetes
+    else
+        error "No encuentro $repl"
+        pausa
+        return 1
+    fi
+    aviso 'Instalación completada. Cierra sesión y vuelve a entrar.'
+    pausa
+}
+
+estado() {
+    clear
+    printf '%s=== Estado de Deb4me ===%s\n\n' "$TITULO_ON" "$TITULO_OFF"
+    printf 'Usuario:        %s (uid %s)\n' "$(id -un)" "$(id -u)"
+    printf 'Shell:          %s\n' "${SHELL:-?}"
+    printf 'Perfil:         %s\n' "$(. /etc/deb4me/profile 2>/dev/null; printf '%s' "${DEB4ME_PROFILE:-no aplicado}")"
+    printf 'Terminal:       %s\n' "$(. /etc/deb4me/profile 2>/dev/null; printf '%s' "${TERMINAL:-xterm}")"
+    printf 'Árbol Deb4me:   %s\n' "$([ -d "$DEB4ME_DIR/stk" ] && echo "OK ($DEB4ME_DIR)" || echo 'FALTA')"
+    printf 'Listas pkg:     %s\n' "$([ -d "$DEB4ME_DIR/config/package-lists" ] && echo OK || echo 'FALTA')"
+    printf 'Herramientas:   %s\n' "$(for c in atajos bienvenida stk deb4me-guias deb4me-archivos; do command -v "$c" >/dev/null && printf '%s ' "$c"; done)"
+    printf 'Red:            %s\n' "$(command -v nmcli >/dev/null && nmcli -g GENERAL STATE dev 2>/dev/null | head -1 || echo 'sin nmcli')"
+    printf 'WiFi:           %s\n' "$(command -v nmcli >/dev/null && nmcli -f DEVICE,STATE dev | grep wifi | tr '\n' ' ' || echo 'no detectada')"
+    printf 'Samba del host: %s (no gestionado por Deb4me)\n' "$(systemctl is-active smbd 2>/dev/null || echo 'no instalado')"
+    pausa
+}
+
+opciones() {
+    cat <<EOF
+1. ${ATAJO_ON}▶ Configurar WiFi / Red${ATAJO_OFF} · conectarse sin applet ni ratón
+2. ${ATAJO_ON}Completar o reparar instalación${ATAJO_OFF} · instala paquetes y aplica la config
+3. ${ATAJO_ON}Elegir perfil${ATAJO_OFF} · Estándar liviano / Mínimo
+4. ${ATAJO_ON}Abrir gestor de atajos${ATAJO_OFF} · atajos
+5. ${ATAJO_ON}Guía de inicio${ATAJO_OFF} · bienvenida --force
+6. ${ATAJO_ON}Abrir STK${ATAJO_OFF} · gestor general del sistema
+7. ${ATAJO_ON}Gestor de archivos opcional${ATAJO_OFF} · Thunar, Firefox, Geany
+8. ${ATAJO_ON}Ver estado del sistema${ATAJO_OFF} · red, perfil, herramientas
+9. ${ATAJO_ON}No volver a mostrar al entrar${ATAJO_OFF} · marca configuración inicial
+0. ${ATAJO_ON}Salir${ATAJO_OFF}
+EOF
+}
+
+menu() {
+    local sel
+    while true; do
+        clear
+        printf '%sDeb4me — Configuración inicial y gestión%s\n' "$TITULO_ON" "$TITULO_OFF"
+        sel=$(opciones | fzf --ansi --reverse --height='80%' --border=rounded \
+            --margin=1,0,0,0 --prompt='Configurar > ' \
+            --header='Empieza por WiFi · Esc: salir · más adelante: deb4me-configurar' \
+            --color="$FZF_COLORES" --no-multi) || break
+        case "${sel%%.*}" in
+            1) configurar_wifi ;;
+            2) completar_instalacion ;;
+            3) deb4me-perfil || pausa ;;
+            4) atajos || pausa ;;
+            5) bienvenida --force ;;
+            6) stk ;;
+            7) deb4me-extras || pausa ;;
+            8) estado ;;
+            9) mkdir -p "${MARCA%/*}"; : > "$MARCA"; aviso 'Marcador creado. Vuelve a abrir con deb4me-configurar.'; break ;;
+            *) break ;;
+        esac
+    done
+}
+
+case "${1:-}" in
+    --wifi)        configurar_wifi ;;
+    --estado)      estado ;;
+    --marcar)      mkdir -p "${MARCA%/*}"; : > "$MARCA" ;;
+    -h|--help)
+        cat <<EOF
+deb4me-configurar — gestor de configuración de Deb4me (WiFi primero)
+
+Uso: deb4me-configurar [--wifi|--estado|--marcar]
+  --wifi     abre directamente el asistente de WiFi por texto
+  --estado   muestra red, perfil y herramientas instaladas
+  --marcar   crea el marcador de configuración inicial completada
+EOF
+        ;;
+    *) menu ;;
+esac

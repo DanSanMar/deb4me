@@ -1,0 +1,101 @@
+# Deb4me — Configuración del sistema
+
+Este documento describe los archivos de texto que definen Deb4me y el comportamiento de sus herramientas. No hay GNOME, KDE, dconf ni Oh My Zsh: todo se ajusta en `/etc`, `/etc/skel` y `~/.config`.
+
+## 1. Fuentes de verdad
+
+| Ubicación en el repositorio | Destino en el sistema | Contenido |
+|---|---|---|
+| `perfiles/common/etc/skel/` | `/etc/skel/` y `~/` | `.zshrc`, `.zprofile`, `.profile`, `.xsession`, `ATAJOS.md`, `.config/*` |
+| `perfiles/common/etc/i3status.conf` | `/etc/i3status.conf` | Barra de estado |
+| `perfiles/common/etc/default/keyboard` | `/etc/default/keyboard` | Teclado `es`, modelo `pc105` |
+| `perfiles/common/etc/lightdm/lightdm.conf` | `/etc/lightdm/lightdm.conf` | Autologin `deb4me`, sesión `deb4me` (solo ISO/rootfs) |
+| `perfiles/common/usr/share/xsessions/deb4me.desktop` | `/usr/share/xsessions/deb4me.desktop` | Sesión LightDM `deb4me` → `deb4me-session` |
+| `perfiles/common/etc/sudoers.d/deb4me` | `/etc/sudoers.d/deb4me` | `sudo` para `deb4me` (solo ISO/rootfs; la ISO viva usa NOPASSWD vía `config/includes.chroot`) |
+| `perfiles/estandar/etc/skel/.config/` | `/etc/skel/.config/` | `i3/config`, `alacritty.toml` |
+| `perfiles/minimo/etc/skel/.config/` | `/etc/skel/.config/` | `i3/config` |
+| `perfiles/*/etc/deb4me/env` | `/etc/deb4me/profile` | `DEB4ME_PROFILE` y `TERMINAL` |
+| `docs/ATAJOS.md` | `~/ATAJOS.md` y `/usr/local/share/doc/deb4me/ATAJOS.md` | Chuleta y fuente de datos de `atajos` |
+| `herramientas/*` | `/usr/local/bin/*` y `/etc/skel/bin/{atajos,stk,deb4me-config-instalacion}` | Scripts ejecutables y accesos visibles en el home |
+| `docs/GUIA-DE-INICIO.md` | `/etc/skel/GUIA-DE-INICIO.md` (`~/GUIA-DE-INICIO.md`) | Guía visible en el home del usuario |
+| `vendor/stk/` | `/usr/local/share/deb4me/stk` y `~/STK/` (instalado, sin `.git`) | STK v7.1.x sin parchear; copia editable en el home instalado |
+
+## 2. Perfiles
+
+| | Estándar liviano | Mínimo |
+|---|---|---|
+| Terminal | `alacritty` (`TERMINAL=alacritty`) | `xterm` (`TERMINAL=xterm`) |
+| Audio | PulseAudio (`pactl`) | ALSA (`amixer`) |
+| Red | NetworkManager (`nmcli`/`nmtui`, sin applet) | `nmcli`/`nmtui` |
+| RAM en reposo | ~250–350 MB | ~180–250 MB |
+
+Ambos perfiles están presentes en el ISO: la elección en el arranque (`deb4me.profile=`) solo cambia la configuración aplicada, no los paquetes instalados. `deb4me-perfil` permite cambiar después en caliente.
+
+## 3. i3
+
+- `Mod4` = tecla Windows. Teclado español: la tecla de la derecha es `ñ`.
+- Patrón de movimiento girado: `j` = izquierda, `k` = abajo, `l` = arriba, `ñ` = derecha (no Vim).
+- Espacios de trabajo: `1: Base`, `2`, `3`, `4`, `5: Inco`, `6`…`10`.
+- Barra: `/etc/i3status.conf` (i3 4.24, sin `gaps`).
+- `Win+Shift+p` añade a la vista de sistema: `[a] atajos`, `[g] guías`, `[w] bienvenida`, `[f]ondo`, `[n] nmtui` y STK; `Win+Shift+w` abre directamente el gestor de fondos.
+- No se lanzan `nm-applet` ni `dex` al inicio.
+
+## 4. zsh y Starship
+
+Bloque *shell4me*: `autocd`, `correct`, `correctall`, `histignoredups`, `histfindnodups`, `sharehistory`, `bgnice`, `nonomatch`; `unsetopt globdots`, `unsetopt extendedglob`.
+
+Autocompletado: `compinit` con `matcher-list 'm:{a-z}={A-Za-z}'` y `menu select`. Historial: 50 000 entradas en `~/.zsh_history`. Incluye `zoxide`, alias de tmux (`t`, `ta`, `tn`, `tl`, `tk`), `eza`/`bat` cuando están disponibles y `reload`.
+
+Prompt: **Starship** con `eval "$(starship init zsh)"`, configurado en `~/.config/starship.toml` (símbolos DejaVu, sin Nerd Font obligatoria).
+
+## 5. Herramientas
+
+### `atajos`
+Gestor interactivo de atajos con fzf. Fuente: `ATAJOS.md` + `~/.config/atajos/custom.md` (personalizaciones del usuario, nunca sobrescritas).
+
+- Los atajos se resaltan en **negrita amarillo brillante** (`\033[1;93m` … `\033[0m`) en la lista principal, la vista previa y los submenús.
+- `unset NO_COLOR` y `FZF_COLORES=...fg+:-1:bold,bg+:236,hl:-1:underline,hl+:-1:bold:underline` conservan el color en la fila seleccionada; el puntero verde y el fondo gris suave indican la selección.
+- «▶ Ejecutar acción» va primero y «Copiar al portapapeles» al final; las acciones destructivas piden confirmación.
+- `atajos --list` imprime texto sin ANSI para `grep` y scripts.
+
+### `wallpaper`
+Gestor de fondo de pantalla con fzf y vista previa ANSI (sin dependencias extra):
+
+- Carpeta por defecto: `~/Imágenes/wallpapers` (admite `--dir RUTA` o `WALL_DIR`). Formatos: jpg/jpeg/png/webp/svg/bmp/gif.
+- `wallpaper` abre el selector; `wallpaper --set ARCHIVO` aplica uno directo; `wallpaper --restore` reaplica el último; `--mode fill|stretch|center` controla el escalado.
+- Guarda la elección en `~/.config/wallpaper/actual` y `i3` la restaura al iniciar sesión (`exec --no-startup-id wallpaper --restore`).
+- Usa `feh`, `xwallpaper` o `nitrogen` si están instalados; si no, aplica el pixmap sobre la raíz X11 mediante `GdkPixbuf + libX11` con `ctypes` (funciona en Debian 13 sin `sudo` ni paquetes adicionales).
+- Para la vista previa usa `chafa` si existe; si no, genera miniaturas truecolor en terminal con `GdkPixbuf`.
+- Atajos: `Win+Shift+w` y `Win+Shift+p` → `[f]ondo`; también aparece como atajo ejecutable `wallpaper` en `atajos`.
+
+### `bienvenida`
+Guía de iniciación con fzf en el primer arranque de la ISO viva; marca `~/.config/bienvenida/visto`. Reabrir con `bienvenida --force`.
+
+### `deb4me-session` y `deb4me.desktop`
+LightDM usa `user-session=deb4me`, que ejecuta `/usr/local/bin/deb4me-session` (no `~/.xsession`, que LightDM ignora). La sesión carga `/etc/deb4me/profile`, arranca i3 y lanza en una terminal:
+- En la ISO viva con `deb4me.install=1`: `sudo deb4me-instalar` (asistente de instalación).
+- En la ISO viva normal: `bienvenida --force` (una vez por sesión).
+- En el sistema instalado: `deb4me-config-instalacion` si no existe `~/.config/deb4me/configurado`.
+
+### `deb4me-config-instalacion`
+Configuración guiada del sistema instalado: idioma/teclado, red/WiFi, copia de STK en `~/STK`, script `~/bin/atajos` + alias `atajos` en `.zshrc`/`.bashrc`, `~/ATAJOS.md`, `~/.config/atajos/custom.md` y elección Thunar/ranger. El paso 6 crea `~/.config/deb4me/configurado`. Se abre sola la primera vez y con `Win+c`.
+
+### `stk`
+Wrapper de STK sin parchear. Ofrece «Abrir STK» y un menú «Entorno» (atajos, guías, bienvenida, perfil, replicar). Al no modificar `stk.sh`, las actualizaciones upstream no rompen nada.
+
+### `aplicar-perfil.sh` y `replicar.sh`
+Aplican la configuración sobre un rootfs o un sistema vivo:
+
+- En **sistema vivo (`DEST=/`)** no tocan `/etc/lightdm/lightdm.conf` ni `/etc/sudoers.d` (salvo `--autologin`), ni Samba, ni particiones, ni el shell del usuario.
+- **Respaldan** cada archivo sobrescrito en `/var/backups/deb4me-<fecha>/`.
+- `--dry-run` muestra todos los cambios sin escribir nada.
+- Se valida con `bash -n`, `zsh -n` e `i3 -C`.
+
+## 6. Resaltado ANSI (detalle)
+
+```
+ATAJO_ON  = \033[1;93m   (negrita + amarillo brillante)
+ATAJO_OFF = \033[0m
+```
+
+En el entorno de pruebas puede existir `NO_COLOR=1` o `TERM=dumb`; los scripts hacen `unset NO_COLOR` y fuerzan colores en fzf para que el resaltado no se pierda.

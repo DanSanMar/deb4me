@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# deb4me-replicar — acceso directo a replicar.sh (instalado en /usr/local/share/deb4me)
+SCRIPT="/usr/local/share/deb4me/herramientas/replicar.sh"
+[ -f "$SCRIPT" ] || SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/replicar.sh"
+exec bash "$SCRIPT" "$@"

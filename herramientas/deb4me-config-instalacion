@@ -1,0 +1,462 @@
+#!/usr/bin/env bash
+# deb4me-config-instalacion — Configuración guiada tras instalar Deb4me
+# Pasos: idioma/teclado, red/WiFi, STK, atajos+alias y gestor de archivos
+# (Thunar opcional o ranger). Al terminar crea ~/.config/deb4me/configurado.
+#
+# Uso: deb4me-config-instalacion [--marcar|--estado|--help]
+
+unset NO_COLOR
+FZF_COLORES="${FZF_COLORES:-border:#ff5555,pointer:#92ff92,header:#5fb2ff,label:#5fb2ff,prompt:#5fb2ff,marker:#92ff92,fg+:-1:bold,bg+:236,hl:-1:underline,hl+:-1:bold:underline}"
+ATAJO_ON="$(printf '\033[1;93m')"
+ATAJO_OFF="$(printf '\033[0m')"
+TITULO_ON="$(printf '\033[1;36m')"
+TITULO_OFF="$(printf '\033[0m')"
+ERROR_ON="$(printf '\033[1;31m')"
+ERROR_OFF="$(printf '\033[0m')"
+
+DEB4ME_DIR="${DEB4ME_DIR:-/usr/local/share/deb4me}"
+STK_REPO="$DEB4ME_DIR/stk"
+ATAJOS_SRC="$DEB4ME_DIR/herramientas/atajos"
+ATAJOS_DOC="$DEB4ME_DIR/docs/ATAJOS.md"
+MARCA="${HOME}/.config/deb4me/configurado"
+
+aviso() { printf '%s[deb4me]%s %s\n' "$TITULO_ON" "$TITULO_OFF" "$*"; }
+error() { printf '%s[deb4me]%s %s\n' "$ERROR_ON" "$ERROR_OFF" "$*" >&2; }
+pausa() { printf '\nPulsa Enter para continuar...'; read -r _ || true; }
+limpiar() { clear 2>/dev/null || true; }
+
+como_root() {
+    if [ "$(id -u)" -eq 0 ]; then
+        "$@"
+    elif command -v sudo >/dev/null 2>&1; then
+        sudo "$@"
+    else
+        error 'Se necesita sudo o root para esta acción.'
+        return 1
+    fi
+}
+
+marcar_configurado() {
+    mkdir -p "${MARCA%/*}" 2>/dev/null || true
+    : > "$MARCA" 2>/dev/null || true
+}
+
+# ---------- 1. Idioma y teclado ----------
+
+paso_idioma_teclado() {
+    limpiar
+    printf '%s=== Idioma y teclado ===%s\n\n' "$TITULO_ON" "$TITULO_OFF"
+    printf '1) Español (es_ES.UTF-8, teclado es) [por defecto]\n'
+    printf '2) English (en_US.UTF-8, teclado us)\n'
+    printf '3) Otro idioma / teclado\n'
+    printf 'Elige una opción [1]: '
+    local op lang kbd kbd_in lang_re
+    read -r op || true
+    case "$op" in
+        2) lang='en_US.UTF-8'; kbd='us' ;;
+        3)
+            printf 'Código de locale (p. ej. fr_FR.UTF-8): '
+            read -r lang || true
+            [ -n "${lang:-}" ] || lang='es_ES.UTF-8'
+            printf 'Distribución de teclado (es/us/fr/de/pt...): '
+            read -r kbd || true
+            [ -n "${kbd:-}" ] || kbd='es'
+            ;;
+        *) lang='es_ES.UTF-8'; kbd='es' ;;
+    esac
+
+    printf 'Distribución de teclado [%s]: ' "$kbd"
+    read -r kbd_in || true
+    [ -n "$kbd_in" ] && kbd="$kbd_in"
+    case "$kbd" in
+        [a-z][a-z]) ;;
+        *) error "Teclado inválido: $kbd (se usa es)"; kbd='es' ;;
+    esac
+    case "$lang" in
+        *.*) ;;
+        *) lang="${lang}.UTF-8" ;;
+    esac
+
+    # Teclado: persistente en /etc/default/keyboard y sesión X actual
+    if [ -f /etc/default/keyboard ]; then
+        if grep -q '^XKBLAYOUT=' /etc/default/keyboard 2>/dev/null; then
+            como_root sed -i "s|^XKBLAYOUT=.*|XKBLAYOUT=\"$kbd\"|" /etc/default/keyboard \
+                || error 'No se pudo guardar el teclado en /etc/default/keyboard'
+        else
+            printf 'XKBLAYOUT="%s"\n' "$kbd" | como_root tee -a /etc/default/keyboard >/dev/null \
+                || error 'No se pudo guardar el teclado en /etc/default/keyboard'
+        fi
+    else
+        printf 'XKBLAYOUT="%s"\n' "$kbd" | como_root tee /etc/default/keyboard >/dev/null \
+            || error 'No se pudo crear /etc/default/keyboard'
+    fi
+    command -v setxkbmap >/dev/null 2>&1 && setxkbmap -layout "$kbd" 2>/dev/null || true
+    command -v setupcon >/dev/null 2>&1 && como_root setupcon --force 2>/dev/null || true
+
+    # Idioma: generar locale y fijarlo por defecto
+    lang_re="$(printf '%s' "$lang" | sed 's/\./\\./g')"
+    if [ -f /etc/locale.gen ]; then
+        if grep -qE "^#?[[:space:]]*${lang_re}[[:space:]]" /etc/locale.gen 2>/dev/null; then
+            como_root sed -i -E "s|^#?[[:space:]]*${lang_re}[[:space:]].*|${lang} UTF-8|" /etc/locale.gen \
+                || true
+        else
+            printf '%s UTF-8\n' "$lang" | como_root tee -a /etc/locale.gen >/dev/null || true
+        fi
+    fi
+    printf 'LANG=%s\n' "$lang" | como_root tee /etc/default/locale >/dev/null \
+        || error 'No se pudo guardar /etc/default/locale'
+    if command -v locale-gen >/dev/null 2>&1; then
+        como_root locale-gen >/dev/null 2>&1 || true
+    fi
+
+    aviso "Idioma: $lang · Teclado: $kbd"
+    aviso 'Cierra sesión y vuelve a entrar para aplicar el idioma en todo el escritorio.'
+    pausa
+}
+
+# ---------- 2. Red / WiFi ----------
+
+hay_internet() {
+    ping -c 1 -W 2 1.1.1.1 >/dev/null 2>&1 || getent hosts deb.debian.org >/dev/null 2>&1
+}
+
+paso_red() {
+    limpiar
+    printf '%s=== Configurar red / WiFi ===%s\n\n' "$TITULO_ON" "$TITULO_OFF"
+    if ! command -v nmcli >/dev/null 2>&1; then
+        error 'nmcli (NetworkManager) no está instalado.'
+        printf 'Puedes intentar conectar por texto con: nmtui\n'
+        pausa
+        return 0
+    fi
+
+    como_root systemctl start NetworkManager 2>/dev/null || true
+    sleep 1
+    printf 'Estado actual de la red:\n'
+    nmcli -f DEVICE,TYPE,STATE,CONNECTION dev status 2>/dev/null || true
+
+    if hay_internet; then
+        printf '\nYa hay conexión a Internet.\n'
+        printf '¿Configurar WiFi de todos modos? [s/N]: '
+        local resp
+        read -r resp || true
+        case "$resp" in
+            s|S) ;;
+            *) pausa; return 0 ;;
+        esac
+    fi
+
+    local wifi_dev eth_dev redes sel ssid clave n intento
+    wifi_dev="$(nmcli -t -f DEVICE,TYPE dev 2>/dev/null | awk -F: '$2=="wifi"{print $1; exit}')"
+
+    if [ -z "$wifi_dev" ]; then
+        printf 'No se detecta interfaz WiFi. Intentando conexión por cable (Ethernet)...\n'
+        while read -r eth_dev; do
+            [ -n "$eth_dev" ] && nmcli device connect "$eth_dev" >/dev/null 2>&1 || true
+        done < <(nmcli -t -f DEVICE,TYPE dev 2>/dev/null | awk -F: '$2=="ethernet"{print $1}')
+        sleep 2
+        if hay_internet; then
+            aviso 'Conexión por cable establecida y verificada.'
+        else
+            error 'Sin conexión a Internet. Conecta un cable o un adaptador WiFi.'
+        fi
+        pausa
+        return 0
+    fi
+
+    printf 'Interfaz WiFi: %s\n' "$wifi_dev"
+    nmcli radio wifi on >/dev/null 2>&1 || true
+    redes=""
+    for intento in 1 2 3; do
+        printf 'Buscando redes WiFi...\n'
+        nmcli dev wifi rescan ifname "$wifi_dev" >/dev/null 2>&1 || true
+        sleep 2
+        redes="$(nmcli -t -f IN-USE,SSID,SIGNAL,SECURITY dev wifi list ifname "$wifi_dev" 2>/dev/null \
+            | awk -F: 'NF>=4 && $2!="" {printf "%s%s │ %s%% │ %s\n", ($1=="*"?"* ":"  "), $2, $3, ($4=="--"||$4==""?"abierta":$4)}' \
+            | sort -u)"
+        [ -n "$redes" ] && break
+    done
+    if [ -z "$redes" ]; then
+        error 'No se han encontrado redes WiFi.'
+        printf 'Puedes usar la interfaz de texto: nmtui\n'
+        pausa
+        return 0
+    fi
+
+    if command -v fzf >/dev/null 2>&1; then
+        sel="$(printf '%s\n' "$redes" | fzf --ansi --reverse --height='60%' --border=rounded \
+            --prompt='WiFi > ' --header='Elige red · Esc: cancelar' \
+            --color="$FZF_COLORES" --no-multi)" || { aviso 'Cancelado.'; pausa; return 0; }
+    else
+        printf '%s\n' "$redes" | nl -ba
+        printf 'Número de red: '
+        read -r n || true
+        sel="$(printf '%s\n' "$redes" | sed -n "${n}p")"
+    fi
+    [ -n "$sel" ] || { aviso 'No se eligió ninguna red.'; pausa; return 0; }
+
+    ssid="$(printf '%s' "$sel" | cut -d'│' -f1 | sed -E 's/^[*[:space:]]+ //; s/^[*[:space:]]+//; s/[[:space:]]+$//')"
+    [ -n "$ssid" ] || { error 'No se pudo leer el nombre de la red.'; pausa; return 0; }
+
+    if printf '%s' "$sel" | grep -q 'abierta'; then
+        clave=""
+    else
+        printf "Contraseña de '%s' (no se muestra): " "$ssid"
+        read -rs clave || true
+        printf '\n'
+    fi
+
+    printf 'Conectando a %s...\n' "$ssid"
+    if [ -n "$clave" ]; then
+        como_root nmcli dev wifi connect "$ssid" password "$clave" ifname "$wifi_dev" \
+            || error 'No se pudo conectar. Revisa la contraseña.'
+    else
+        como_root nmcli dev wifi connect "$ssid" ifname "$wifi_dev" \
+            || error 'No se pudo conectar.'
+    fi
+    sleep 2
+    if hay_internet; then
+        aviso "Conectado a $ssid con Internet."
+    else
+        error 'Conectado a la red pero sin respuesta a Internet; revisa la contraseña o el router.'
+    fi
+    pausa
+}
+
+# ---------- 3. STK ----------
+
+paso_stk() {
+    limpiar
+    printf '%s=== STK (gestor general del sistema) ===%s\n\n' "$TITULO_ON" "$TITULO_OFF"
+    if [ ! -f "$STK_REPO/stk.sh" ]; then
+        error "No encuentro STK en $STK_REPO"
+        pausa
+        return 1
+    fi
+    aviso "STK ya está disponible en $STK_REPO (comando: stk)."
+    printf '¿Copiar STK a tu carpeta ~/STK para tenerlo editable? [S/n]: '
+    local resp rc
+    read -r resp || true
+    case "$resp" in
+        n|N|no|NO)
+            aviso 'Se mantiene la copia del sistema; el wrapper stk ya la usa.'
+            ;;
+        *)
+            if [ -f "$HOME/STK/stk.sh" ]; then
+                aviso 'Ya existe ~/STK; se conserva tu copia.'
+            else
+                if mkdir -p "$HOME/STK" && cp -a "$STK_REPO/." "$HOME/STK/"; then
+                    aviso 'STK copiado a ~/STK.'
+                else
+                    error 'No se pudo copiar STK a ~/STK.'
+                fi
+            fi
+            if [ -f "$HOME/STK/stk.sh" ]; then
+                for rc in "$HOME/.zshrc" "$HOME/.bashrc"; do
+                    [ -f "$rc" ] || touch "$rc" 2>/dev/null || continue
+                    if grep -q '^export STK_DIR=' "$rc" 2>/dev/null; then
+                        sed -i 's|^export STK_DIR=.*|export STK_DIR="$HOME/STK"|' "$rc"
+                    else
+                        printf '\nexport STK_DIR="$HOME/STK"\n' >> "$rc"
+                    fi
+                    if ! grep -q 'export PATH="\$HOME/STK' "$rc" 2>/dev/null; then
+                        printf 'export PATH="$HOME/STK:$PATH"\n' >> "$rc"
+                    fi
+                done
+                aviso 'STK_DIR y PATH actualizados en .zshrc y .bashrc.'
+            fi
+            ;;
+    esac
+    if command -v stk >/dev/null 2>&1; then
+        aviso 'Comandos: stk (menú Entorno) · sudo stk (abrir STK) · stk --atajos'
+    else
+        error 'El comando stk no está en PATH; se instalará al aplicar el perfil.'
+    fi
+    pausa
+}
+
+# ---------- 4. Atajos ----------
+
+paso_atajos() {
+    limpiar
+    printf '%s=== Atajos (atajos) ===%s\n\n' "$TITULO_ON" "$TITULO_OFF"
+    if [ ! -f "$ATAJOS_SRC" ]; then
+        error "No encuentro $ATAJOS_SRC"
+        pausa
+        return 1
+    fi
+
+    mkdir -p "$HOME/bin" "$HOME/.config/atajos"
+    if install -m 755 "$ATAJOS_SRC" "$HOME/bin/atajos"; then
+        aviso 'Script de atajos instalado en ~/bin/atajos.'
+    else
+        error 'No se pudo copiar el script a ~/bin/atajos.'
+    fi
+    if [ ! -x /usr/local/bin/atajos ]; then
+        como_root install -m 755 "$ATAJOS_SRC" /usr/local/bin/atajos 2>/dev/null || true
+    fi
+
+    # Chuleta principal (no se sobrescribe si el usuario ya la editó)
+    if [ -f "$HOME/ATAJOS.md" ]; then
+        aviso '~/ATAJOS.md ya existe; se conserva.'
+    else
+        local src
+        for src in "$ATAJOS_DOC" "$DEB4ME_DIR/perfiles/common/etc/skel/ATAJOS.md" /etc/skel/ATAJOS.md; do
+            if [ -f "$src" ]; then
+                cp -a "$src" "$HOME/ATAJOS.md" && aviso 'ATAJOS.md copiado a tu home.'
+                break
+            fi
+        done
+    fi
+
+    # Personalizaciones del usuario: nunca se sobrescriben
+    if [ ! -f "$HOME/.config/atajos/custom.md" ]; then
+        if [ -f /etc/skel/.config/atajos/custom.md ]; then
+            cp -a /etc/skel/.config/atajos/custom.md "$HOME/.config/atajos/custom.md"
+        else
+            printf '# Atajos personalizados (gestor `atajos`)\n# Añade filas con el formato: | `Atajo` | Descripción |\n\n## Personalizados\n' \
+                > "$HOME/.config/atajos/custom.md"
+        fi
+        aviso 'Creado ~/.config/atajos/custom.md para tus personalizaciones.'
+    fi
+
+    # Alias en zsh y bash (idempotente)
+    local rc alias_line='alias atajos="$HOME/bin/atajos"'
+    for rc in "$HOME/.zshrc" "$HOME/.bashrc"; do
+        [ -f "$rc" ] || touch "$rc" 2>/dev/null || continue
+        if ! grep -q '^alias atajos=' "$rc" 2>/dev/null; then
+            printf '\n%s\n' "$alias_line" >> "$rc"
+            aviso "Alias 'atajos' añadido a ${rc##*/}."
+        fi
+    done
+
+    if command -v micro >/dev/null 2>&1; then
+        aviso 'micro está disponible como editor por defecto.'
+    else
+        error 'micro no está instalado; faltan paquetes del perfil.'
+    fi
+    aviso 'Atajos listos: ejecuta "atajos" o "~/bin/atajos".'
+    pausa
+}
+
+# ---------- 5. Gestor de archivos (Thunar o ranger) ----------
+
+paso_gestor_archivos() {
+    limpiar
+    printf '%s=== Gestor de archivos ===%s\n\n' "$TITULO_ON" "$TITULO_OFF"
+    printf '1) %sThunar%s · gestor gráfico ligero (opcional; se instala ahora si falta)\n' "$ATAJO_ON" "$ATAJO_OFF"
+    printf '2) %sranger%s · gestor en terminal (ya incluido en el ISO)\n' "$ATAJO_ON" "$ATAJO_OFF"
+    printf 'Elige una opción [1]: '
+    local op
+    read -r op || true
+    case "$op" in
+        2)
+            if command -v ranger >/dev/null 2>&1; then
+                aviso 'ranger está instalado: Win+a lo abre y Win+g lo usará si no hay Thunar.'
+            else
+                error 'ranger no está instalado.'
+            fi
+            ;;
+        *)
+            if command -v thunar >/dev/null 2>&1; then
+                aviso 'Thunar ya está instalado; Win+g lo abrirá automáticamente.'
+            else
+                printf 'Instalando Thunar (necesita conexión a Internet)...\n'
+                if como_root apt-get update -qq && como_root apt-get install -y --no-install-recommends thunar; then
+                    if command -v thunar >/dev/null 2>&1; then
+                        aviso 'Thunar instalado; Win+g lo abrirá automáticamente.'
+                    else
+                        error 'apt terminó pero thunar no aparece; Win+g usará ranger.'
+                    fi
+                else
+                    error 'No se pudo instalar Thunar (¿sin red?). Win+g usará ranger.'
+                fi
+            fi
+            ;;
+    esac
+
+    if [ -f "$HOME/.config/i3/config" ] && grep -q 'deb4me-archivos' "$HOME/.config/i3/config"; then
+        aviso 'Atajo Win+g verificado: usa deb4me-archivos (Thunar si existe, si no ranger).'
+    elif [ ! -f "$HOME/.config/i3/config" ] && [ -f /etc/skel/.config/i3/config ]; then
+        mkdir -p "$HOME/.config/i3"
+        cp -a /etc/skel/.config/i3/config "$HOME/.config/i3/config" \
+            && aviso 'Configuración de i3 restaurada desde /etc/skel.'
+    else
+        aviso 'Nota: Win+g está definido en el perfil de i3 como deb4me-archivos.'
+    fi
+    pausa
+}
+
+# ---------- Menú principal ----------
+
+menu_principal() {
+    local sel menu
+    while true; do
+        limpiar
+        printf '%sDeb4me — Configuración inicial%s\n' "$TITULO_ON" "$TITULO_OFF"
+        printf '\nConfigura tu sistema recién instalado paso a paso.\n\n'
+        menu="$(cat <<EOF
+1. ${ATAJO_ON}Idioma y teclado${ATAJO_OFF} · es/en/otro · persiste en /etc/default
+2. ${ATAJO_ON}Red / WiFi${ATAJO_OFF} · nmcli + fzf (o nmtui)
+3. ${ATAJO_ON}Instalar / copiar STK${ATAJO_OFF} · ~/STK y variables de entorno
+4. ${ATAJO_ON}Atajos y alias${ATAJO_OFF} · ~/bin/atajos, ATAJOS.md y custom.md
+5. ${ATAJO_ON}Gestor de archivos${ATAJO_OFF} · Thunar (opcional) o ranger
+6. ${ATAJO_ON}Terminar y salir${ATAJO_OFF} · marca el sistema como configurado
+EOF
+)"
+        if command -v fzf >/dev/null 2>&1; then
+            sel="$(printf '%s\n' "$menu" | fzf --ansi --reverse --height='80%' --border=rounded \
+                --margin=1,0,0,0 --prompt='Configuración > ' \
+                --header='Primera configuración de Deb4me · Esc: salir' \
+                --color="$FZF_COLORES" --no-multi 2>/dev/null)" || return 0
+        else
+            printf '%s\n\n' "$menu"
+            printf 'Elige una opción [1-6]: '
+            read -r sel || return 0
+        fi
+        case "${sel%%.*}" in
+            1) paso_idioma_teclado ;;
+            2) paso_red ;;
+            3) paso_stk ;;
+            4) paso_atajos ;;
+            5) paso_gestor_archivos ;;
+            6)
+                marcar_configurado
+                aviso 'Configuración terminada. Ya tienes un sistema Deb4me funcional.'
+                return 0
+                ;;
+            *) aviso 'Opción no válida.'; pausa ;;
+        esac
+    done
+}
+
+case "${1:-}" in
+    --marcar)
+        marcar_configurado
+        aviso "Sistema marcado como configurado ($MARCA)"
+        ;;
+    --estado)
+        if [ -f "$MARCA" ]; then
+            printf 'Configuración inicial completada: %s\n' "$MARCA"
+        else
+            printf 'Configuración inicial pendiente (se abrirá en el próximo inicio de sesión).\n'
+        fi
+        ;;
+    -h|--help)
+        cat <<EOF
+deb4me-config-instalacion — configuración guiada tras instalar Deb4me
+
+Uso: deb4me-config-instalacion [--marcar|--estado|--help]
+  --marcar   marca la configuración como completada (no vuelve a abrirse sola)
+  --estado   indica si la configuración inicial está pendiente o completada
+  --help     muestra esta ayuda
+EOF
+        ;;
+    "")
+        menu_principal
+        ;;
+    *)
+        printf 'Opción desconocida: %s\n' "$1" >&2
+        exit 2
+        ;;
+esac

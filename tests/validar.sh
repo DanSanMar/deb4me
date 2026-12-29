@@ -1,0 +1,234 @@
+#!/usr/bin/env bash
+# validar.sh — comprobaciones sin construir ISO ni modificar el host
+set -euo pipefail
+
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+FALLOS=0
+
+ok()   { printf '  [OK]   %s\n' "$1"; }
+fail() { printf '  [FAIL] %s\n' "$1"; FALLOS=$((FALLOS+1)); }
+
+echo "=== Deb4me: validación estática ==="
+
+# 1. Sintaxis de scripts
+for f in "$REPO"/build.sh "$REPO"/herramientas/* \
+         "$REPO"/config/hooks/normal/0900-deb4me-boot.binary \
+         "$REPO"/config/includes.chroot/usr/lib/live/config/1160-deb4me; do
+    [ -f "$f" ] || continue
+    if bash -n "$f" 2>/dev/null; then ok "bash -n $(basename "$f")"; else fail "bash -n $(basename "$f")"; fi
+done
+
+# 2. Sintaxis zsh
+if command -v zsh >/dev/null 2>&1; then
+    if zsh -n "$REPO/perfiles/common/etc/skel/.zshrc" 2>/dev/null; then
+        ok 'zsh -n .zshrc'
+    else fail 'zsh -n .zshrc'; fi
+else
+    printf '  [SKIP] zsh no instalado\n'
+fi
+
+# 3. Configuraciones i3
+if command -v i3 >/dev/null 2>&1; then
+    for p in estandar minimo; do
+        if i3 -C -c "$REPO/perfiles/$p/etc/skel/.config/i3/config" >/dev/null 2>&1; then
+            ok "i3 -C perfil $p"
+        else fail "i3 -C perfil $p"; fi
+    done
+else
+    printf '  [SKIP] i3 no instalado\n'
+fi
+
+# 3b. Sesión X propia de Deb4me (LightDM con user-session=deb4me)
+SESION_OK=1
+for f in perfiles/common/etc/lightdm/lightdm.conf config/includes.chroot/etc/lightdm/lightdm.conf; do
+    grep -q '^user-session=deb4me$' "$REPO/$f" || SESION_OK=0
+    grep -q '^autologin-session=deb4me$' "$REPO/$f" || SESION_OK=0
+    grep -q '^autologin-user=deb4me$' "$REPO/$f" || SESION_OK=0
+    grep -q '^user-session=i3$' "$REPO/$f" && SESION_OK=0
+done
+[ -f "$REPO/perfiles/common/usr/share/xsessions/deb4me.desktop" ] || SESION_OK=0
+grep -q 'Exec=/usr/local/bin/deb4me-session' "$REPO/perfiles/common/usr/share/xsessions/deb4me.desktop" || SESION_OK=0
+[ -x "$REPO/herramientas/deb4me-session" ] || SESION_OK=0
+sh -n "$REPO/perfiles/common/etc/skel/.xsession" 2>/dev/null || SESION_OK=0
+grep -q 'deb4me-session' "$REPO/perfiles/common/etc/skel/.xsession" || SESION_OK=0
+if [ "$SESION_OK" -eq 1 ]; then
+    ok 'sesión deb4me (deb4me.desktop -> deb4me-session; .xsession como respaldo)'
+else fail 'sesión deb4me'; fi
+
+# 3b2. deb4me-session lanza instalador (live install), bienvenida y wizard (instalado)
+if sh -n "$REPO/herramientas/deb4me-session" 2>/dev/null \
+   && grep -q 'deb4me.install=1' "$REPO/herramientas/deb4me-session" \
+   && grep -q 'sudo /usr/local/bin/deb4me-instalar' "$REPO/herramientas/deb4me-session" \
+   && grep -q 'deb4me-config-instalacion' "$REPO/herramientas/deb4me-session" \
+   && grep -q '\.config/deb4me/configurado' "$REPO/herramientas/deb4me-session" \
+   && grep -q 'bienvenida --force' "$REPO/herramientas/deb4me-session" \
+   && grep -q 'command -v xterm' "$REPO/herramientas/deb4me-session"; then
+    ok 'deb4me-session: instalador en live, bienvenida y wizard en instalado (con xterm fiable)'
+else fail 'deb4me-session: flujos de arranque'; fi
+
+# 3b3. Hook live-config y build.sh preparan sesión/sudoers/permisos
+if sh -n "$REPO/config/includes.chroot/usr/lib/live/config/1160-deb4me" 2>/dev/null \
+   && grep -q 'user-session=deb4me' "$REPO/config/includes.chroot/usr/lib/live/config/1160-deb4me" \
+   && grep -q 'autologin-session=deb4me' "$REPO/config/includes.chroot/usr/lib/live/config/1160-deb4me" \
+   && grep -q 'cat > "\$LIGHTDM" <<' "$REPO/config/includes.chroot/usr/lib/live/config/1160-deb4me" \
+   && grep -q 'NOPASSWD' "$REPO/config/includes.chroot/etc/sudoers.d/deb4me" \
+   && grep -q 'chmod 440' "$REPO/build.sh" \
+   && grep -q 'deb4me.desktop' "$REPO/build.sh" \
+   && grep -q 'includes.chroot/usr/local/bin' "$REPO/build.sh" \
+   && grep -q 'GUIA-DE-INICIO.md' "$REPO/build.sh" \
+   && grep -q 'etc/skel/bin/atajos' "$REPO/build.sh"; then
+    ok 'hook live-config + build.sh (lightdm limpio con autologin, skel visible y sudoers 0440)'
+else fail 'hook live-config / build.sh'; fi
+
+# 3b4. Asistente post-instalación corregido
+WIZ="$REPO/herramientas/deb4me-config-instalacion"
+if bash -n "$WIZ" 2>/dev/null \
+   && ! grep -qE 'TITULO-Off|ATAJO-Off' "$WIZ" \
+   && ! grep -qE 'herramientas/atajo([^s]|$)' "$WIZ" \
+   && ! grep -Fq '\\n' "$WIZ" \
+   && grep -q 'configurado' "$WIZ" \
+   && grep -q 'alias atajos=' "$WIZ" \
+   && grep -q 'herramientas/atajos' "$WIZ" \
+   && grep -q 'Thunar' "$WIZ" \
+   && grep -q 'ranger' "$WIZ"; then
+    ok 'deb4me-config-instalacion (sin errores de variables/escapes, marcador y alias)'
+else fail 'deb4me-config-instalacion'; fi
+
+# 3b5. Instalador interactivo (usuario/contraseña, sesión deb4me, GRUB BIOS+UEFI)
+INST="$REPO/herramientas/deb4me-instalar"
+if bash -n "$INST" 2>/dev/null \
+   && "$INST" --help >/dev/null 2>&1 \
+   && grep -q -- '--usuario' "$INST" \
+   && grep -q -- '--password' "$INST" \
+   && grep -q 'chpasswd' "$INST" \
+   && ! grep -q "printf '%s:deb4me'" "$INST" \
+   && grep -q 'user-session=deb4me' "$INST" \
+   && grep -q 'autologin-session=deb4me' "$INST" \
+   && grep -q 'autologin-user=\$USUARIO' "$INST" \
+   && grep -q 'cp -a /etc/skel/\.' "$INST" \
+   && grep -q '\$HOME_DIR/STK' "$INST" \
+   && grep -q 'grub-install --target=i386-pc' "$INST" \
+   && grep -q 'grub-install --target=x86_64-efi' "$INST" \
+   && grep -q 'MODO_WIZARD' "$INST"; then
+    ok 'deb4me-instalar (asistente, contraseña real, sesión deb4me, home completo y GRUB BIOS+UEFI)'
+else fail 'deb4me-instalar'; fi
+
+# 3b6. Paquetes necesarios para instalar desde la ISO viva
+FALTAN_PKG=0
+for p in gpgv grub-common grub2-common grub-efi-amd64-bin grub-pc-bin \
+         wpasupplicant lightdm-gtk-greeter xserver-xorg initramfs-tools; do
+    grep -qE "^${p}$" "$REPO/config/package-lists/deb4me.base.list.chroot" || {
+        fail "falta paquete $p en deb4me.base.list.chroot"; FALTAN_PKG=1; }
+done
+[ "$FALTAN_PKG" -eq 0 ] && ok 'paquetes de instalación (debootstrap/GRUB/WiFi/X11) en la lista base'
+
+# 3c. build.sh y replicar.sh incluyen config/ en /usr/local/share/deb4me
+if grep -q '\$REPO/config' "$REPO/build.sh" "$REPO/herramientas/replicar.sh"; then
+    ok 'árbol Deb4me incluye config/ (listas para el instalador)'
+else fail 'falta config/ en el árbol Deb4me'; fi
+
+# 4. Ficheros requeridos
+for f in VERSION README.md \
+         perfiles/common/etc/lightdm/lightdm.conf \
+         perfiles/common/etc/sudoers.d/deb4me \
+         perfiles/common/usr/share/xsessions/deb4me.desktop \
+         perfiles/common/etc/i3status.conf \
+         perfiles/common/etc/default/keyboard \
+         config/includes.chroot/usr/lib/live/config/1160-deb4me \
+         config/includes.chroot/etc/hostname \
+         config/hooks/normal/0900-deb4me-boot.binary \
+         config/package-lists/deb4me.base.list.chroot \
+         herramientas/deb4me-session herramientas/deb4me-config-instalacion \
+         docs/ARQUITECTURA.md docs/ATAJOS.md docs/CONFIGURACION.md docs/GUIA-DE-INICIO.md; do
+    [ -f "$REPO/$f" ] && ok "existe $f" || fail "falta $f"
+done
+
+# 4b. La chuleta de /etc/skel coincide con docs/ATAJOS.md
+if cmp -s "$REPO/docs/ATAJOS.md" "$REPO/perfiles/common/etc/skel/ATAJOS.md"; then
+    ok 'ATAJOS.md de /etc/skel sincronizado con docs/ATAJOS.md'
+else fail 'ATAJOS.md de /etc/skel desactualizado'; fi
+
+# 5. Aplicación de perfil en rootfs temporal (sin tocar el host)
+for p in estandar minimo; do
+    rm -rf "$TMP/$p"
+    mkdir -p "$TMP/$p"
+    if "$REPO/herramientas/aplicar-perfil.sh" "$p" "$TMP/$p" "$REPO/perfiles" >/dev/null 2>&1 \
+       && [ -f "$TMP/$p/usr/share/xsessions/deb4me.desktop" ] \
+       && [ -x "$TMP/$p/usr/local/bin/deb4me-session" ] \
+       && [ -x "$TMP/$p/usr/local/bin/atajos" ] \
+       && [ -x "$TMP/$p/usr/local/bin/deb4me-config-instalacion" ] \
+       && [ -x "$TMP/$p/etc/skel/bin/atajos" ] \
+       && [ -x "$TMP/$p/etc/skel/bin/stk" ] \
+       && [ -f "$TMP/$p/etc/skel/GUIA-DE-INICIO.md" ]; then
+        ok "aplicar-perfil.sh $p en rootfs temporal (incluye accesos visibles en home)"
+    else fail "aplicar-perfil.sh $p en rootfs temporal"; fi
+done
+
+# 5b. El asistente puede marcar la configuración como completada (HOME temporal)
+mkdir -p "$TMP/home"
+if HOME="$TMP/home" "$REPO/herramientas/deb4me-config-instalacion" --marcar >/dev/null 2>&1 \
+   && [ -f "$TMP/home/.config/deb4me/configurado" ]; then
+    ok 'deb4me-config-instalacion --marcar crea ~/.config/deb4me/configurado'
+else fail 'deb4me-config-instalacion --marcar'; fi
+
+# 6. Simulación sobre el host (no escribe nada)
+if "$REPO/herramientas/aplicar-perfil.sh" estandar / "$REPO/perfiles" --dry-run >/dev/null 2>&1; then
+    ok 'aplicar-perfil.sh --dry-run (host intacto)'
+else fail 'aplicar-perfil.sh --dry-run'; fi
+
+# 7. Menús de arranque en directorio temporal
+mkdir -p "$TMP/binary/live" "$TMP/binary/isolinux"
+: > "$TMP/binary/live/vmlinuz-6.1.0-18-amd64"
+: > "$TMP/binary/live/initrd.img-6.1.0-18-amd64"
+# Módulos que live-build copia realmente a isolinux/
+for mod in vesamenu.c32 libmenu.c32 libcom32.c32 libutil.c32 splash.png; do
+    : > "$TMP/binary/isolinux/$mod"
+done
+if "$REPO/herramientas/generar_menu.sh" "$TMP/binary" >/dev/null 2>&1 \
+   && [ -f "$TMP/binary/boot/grub/grub.cfg" ] \
+   && [ -f "$TMP/binary/isolinux/isolinux.cfg" ] \
+   && grep -q 'Probar Deb4me' "$TMP/binary/boot/grub/grub.cfg" \
+   && grep -q 'Instalar Deb4me en el disco' "$TMP/binary/boot/grub/grub.cfg" \
+   && grep -q 'deb4me.profile=minimo' "$TMP/binary/boot/grub/grub.cfg" \
+   && grep -q 'deb4me.profile=estandar' "$TMP/binary/isolinux/isolinux.cfg" \
+   && grep -q 'Instalar Deb4me en el disco' "$TMP/binary/isolinux/isolinux.cfg"; then
+    ok 'generar_menu.sh (GRUB + Syslinux, 4 opciones claras: probar/instalar/persistencia)'
+else fail 'generar_menu.sh'; fi
+
+# 7b. Todo módulo .c32 / fondo referenciado debe existir en isolinux/
+FALTAN_MOD=0
+for ref in $(grep -oE '^(UI|MENU BACKGROUND) +[^ ]+' "$TMP/binary/isolinux/isolinux.cfg" | awk '{print $NF}'); do
+    [ -f "$TMP/binary/isolinux/$ref" ] || { fail "isolinux.cfg referencia $ref (ausente)"; FALTAN_MOD=1; }
+done
+[ "$FALTAN_MOD" -eq 0 ] && ok 'isolinux.cfg solo usa módulos presentes en el ISO'
+
+# 7c. Sin 'quiet' (para ver errores de arranque)
+if grep -q 'quiet' "$TMP/binary/boot/grub/grub.cfg"; then
+    fail 'grub.cfg oculta errores con quiet'
+else ok 'arranque sin quiet (errores visibles)'; fi
+
+# 8. Listado plano de atajos (sin ANSI)
+if "$REPO/herramientas/atajos" --list 2>/dev/null | grep -q 'Win + Enter'; then
+    ok 'atajos --list'
+else fail 'atajos --list'; fi
+
+# 8b. Opciones de lb config válidas en live-build 13 (sin --username/--hostname)
+if grep -q -- '--username\|--hostname' "$REPO/build.sh" && \
+   ! grep -q '^\s*#.*--username' "$REPO/build.sh"; then
+    fail 'build.sh usa opciones eliminadas de live-build 13'
+elif grep -q 'username=deb4me hostname=deb4me' "$REPO/build.sh" "$REPO/herramientas/generar_menu.sh"; then
+    ok 'usuario deb4me vía bootappend-live / menús'
+else fail 'falta usuario deb4me en arranque'; fi
+
+# 9. La ISO no incluye Samba
+if grep -riE '(^|[[:space:]])(samba|smbd|nmbd|samba-client|samba-common|cifs-utils|winbind)([[:space:]]|$)' \
+    "$REPO/config/package-lists" >/dev/null; then
+    fail 'config/package-lists contiene paquetes de Samba'
+else
+    ok 'ISO sin paquetes de Samba'
+fi
+
+echo "=== Fallos: $FALLOS ==="
+[ "$FALLOS" -eq 0 ]
