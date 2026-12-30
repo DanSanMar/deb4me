@@ -145,14 +145,14 @@ bindsym $mod+Shift+w exec --no-startup-id i3-sensible-terminal -e wallpaper
 bindsym $mod+Shift+e exec "i3-nagbar -t warning -m 'You pressed the exit shortcut. Do you really want to exit i3? This will end your X session.' -B 'Yes, exit i3' 'i3-msg exit'"
 
 #Atajos personalizados
-# Lanzar Firefox con Mod4 + b
-bindsym $mod+b exec firefox
+# Lanzar navegador con Mod4 + b (Firefox ESR, qutebrowser o el disponible)
+bindsym $mod+b exec --no-startup-id deb4me-navegador
 
 # Lanzar Ranger en una terminal con Mod4 + a
 bindsym $mod+a exec i3-sensible-terminal -e ranger
-# Gestor de archivos: Thunar si está instalado (opcional), si no ranger
+# Gestor de archivos: Thunar, PCManFM o ranger (preferencia en ~/.config/deb4me/archivos)
 bindsym $mod+g exec --no-startup-id deb4me-archivos
-# Configuración guiada de Deb4me (idioma/teclado, red, STK, atajos, gestor de archivos)
+# Configuración guiada de Deb4me (idioma/teclado, red, STK, atajos, archivos, navegador)
 bindsym $mod+c exec --no-startup-id i3-sensible-terminal -e deb4me-config-instalacion
 # resize window (you can also use the mouse for that)
 mode "resize" {

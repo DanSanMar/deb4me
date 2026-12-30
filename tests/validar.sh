@@ -92,8 +92,11 @@ if bash -n "$WIZ" 2>/dev/null \
    && grep -q 'alias atajos=' "$WIZ" \
    && grep -q 'herramientas/atajos' "$WIZ" \
    && grep -q 'Thunar' "$WIZ" \
-   && grep -q 'ranger' "$WIZ"; then
-    ok 'deb4me-config-instalacion (sin errores de variables/escapes, marcador y alias)'
+   && grep -q 'pcmanfm' "$WIZ" \
+   && grep -q 'ranger' "$WIZ" \
+   && grep -q 'firefox-esr' "$WIZ" \
+   && grep -q 'qutebrowser' "$WIZ"; then
+    ok 'deb4me-config-instalacion (sin errores de variables/escapes, marcador, alias, archivos y navegador)'
 else fail 'deb4me-config-instalacion'; fi
 
 # 3b5. Instalador interactivo (usuario/contraseña, sesión deb4me, GRUB BIOS+UEFI)
@@ -111,8 +114,14 @@ if bash -n "$INST" 2>/dev/null \
    && grep -q '\$HOME_DIR/STK' "$INST" \
    && grep -q 'grub-install --target=i386-pc' "$INST" \
    && grep -q 'grub-install --target=x86_64-efi' "$INST" \
-   && grep -q 'MODO_WIZARD' "$INST"; then
-    ok 'deb4me-instalar (asistente, contraseña real, sesión deb4me, home completo y GRUB BIOS+UEFI)'
+   && grep -q 'MODO_WIZARD' "$INST" \
+   && grep -q 'normalizar_locale' "$INST" \
+   && grep -q -- '--navegador' "$INST" \
+   && grep -q -- '--archivos' "$INST" \
+   && grep -q 'firefox-esr' "$INST" \
+   && grep -q 'qutebrowser' "$INST" \
+   && grep -q 'pcmanfm' "$INST"; then
+    ok 'deb4me-instalar (asistente, contraseña real, sesión deb4me, home completo, idioma, extras y GRUB BIOS+UEFI)'
 else fail 'deb4me-instalar'; fi
 
 # 3b6. Paquetes necesarios para instalar desde la ISO viva

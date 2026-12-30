@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# deb4me-navegador — abre el navegador instalado
+# Preferencia en ~/.config/deb4me/navegador (firefox-esr|qutebrowser|firefox).
+# Asignado a Win+b en i3.
+
+PREF_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/deb4me/navegador"
+PREF=""
+[ -r "$PREF_FILE" ] && PREF="$(head -n1 "$PREF_FILE" 2>/dev/null | tr -d '[:space:]')"
+
+case "$PREF" in
+    firefox-esr)
+        command -v firefox-esr >/dev/null 2>&1 && exec firefox-esr "$@"
+        ;;
+    qutebrowser)
+        command -v qutebrowser >/dev/null 2>&1 && exec qutebrowser "$@"
+        ;;
+    firefox)
+        command -v firefox >/dev/null 2>&1 && exec firefox "$@"
+        ;;
+esac
+
+for navegador in firefox-esr firefox qutebrowser; do
+    if command -v "$navegador" >/dev/null 2>&1; then
+        exec "$navegador" "$@"
+    fi
+done
+
+if command -v x-www-browser >/dev/null 2>&1; then
+    exec x-www-browser "$@"
+fi
+
+printf '[deb4me] No hay ningún navegador instalado.\n' >&2
+printf 'Instala Firefox ESR o qutebrowser desde deb4me-config-instalacion o:\n' >&2
+printf '  sudo apt install firefox-esr\n  sudo apt install qutebrowser\n' >&2
+exit 1

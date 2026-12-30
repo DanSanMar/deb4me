@@ -21,9 +21,12 @@ híbrida BIOS/UEFI y, a la vez, poder aplicarlo sobre una Debian ya instalada.
   instalar y deja el home del usuario listo (`~/STK`, `~/bin/atajos`, `~/bin/stk`,
   `~/ATAJOS.md`, `~/GUIA-DE-INICIO.md`).
 - **Configuración guiada** (`deb4me-config-instalacion`) en el primer inicio del sistema
-  instalado y con `Win + c`: idioma/teclado, red, STK, atajos+alias y Thunar o ranger.
+  instalado y con `Win + c`: idioma/teclado, red, STK, atajos+alias, gestor de archivos
+  (Thunar, PCManFM o ranger) y navegador (Firefox ESR o qutebrowser).
 - **Guía de iniciación** (`bienvenida`) en el primer arranque de la ISO.
-- **Thunar opcional**: no se incluye en el ISO; `Win + g` abre Thunar si se instaló, si no ranger.
+- **Navegador y gestor gráfico opcionales**: no se incluyen en el ISO; el instalador y la
+  configuración guiada permiten instalar Firefox ESR o qutebrowser (`Win + b`) y Thunar o
+  PCManFM (`Win + g`; si no hay ninguno, ranger).
 
 ## Estructura
 

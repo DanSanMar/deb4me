@@ -36,10 +36,10 @@
 |---|---|
 | `Win + Enter` | Abrir terminal |
 | `Win + d` | Lanzador dmenu |
-| `Win + b` | Abrir Firefox |
+| `Win + b` | Abrir el navegador (**Firefox ESR**, **qutebrowser** o el disponible) |
 | `Win + a` | Abrir **ranger** en una terminal |
-| `Win + g` | Abrir **Thunar** si está instalado (opcional), si no **ranger** |
-| `Win + c` | Abrir **deb4me-config-instalacion** (configuración guiada: idioma/teclado, red, STK, atajos, gestor de archivos) |
+| `Win + g` | Abrir **Thunar**, **PCManFM** o **ranger** según preferencia/disponible |
+| `Win + c` | Abrir **deb4me-config-instalacion** (configuración guiada: idioma/teclado, red, STK, atajos, archivos, navegador) |
 | `Win + q` | Cerrar ventana activa |
 | `Win + Flechas` | Mover foco (izq/abajo/arriba/der) |
 | `Win + j / k / l / ñ` | Mover foco (izq / **abajo** / **arriba** / der) |

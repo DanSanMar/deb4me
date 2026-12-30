@@ -28,7 +28,7 @@ opciones() {
 5. ${ATAJO_ON}Contraseña y autologin${ATAJO_OFF} · usuario y lightdm
 6. ${ATAJO_ON}Abrir guías${ATAJO_OFF} · inicio, atajos y configuración
 7. ${ATAJO_ON}Abrir STK${ATAJO_OFF} · gestor general del sistema
-8. ${ATAJO_ON}Gestor gráfico (opcional)${ATAJO_OFF} · instalar Thunar bajo demanda
+8. ${ATAJO_ON}Extras opcionales${ATAJO_OFF} · Thunar/PCManFM y Firefox ESR/qutebrowser
 9. ${ATAJO_ON}✓ No volver a mostrar${ATAJO_OFF} · crea el marcador
 EOF
 }
@@ -81,10 +81,11 @@ detalle() {
            printf 'STK v7.1.x sin parchear, en %s/stk%s.\n' "$STK_DIR" ""
            printf 'Se abre con %ssudo stk%s o desde el menú %sWin + Shift + p → [a] → STK%s.\n' \
                "$ATAJO_ON" "$ATAJO_OFF" "$ATAJO_ON" "$ATAJO_OFF" ;;
-        8) printf '%sGestor gráfico (opcional)%s\n\n' "$TITULO_ON" "$TITULO_OFF"
-           printf 'Win + g abre Thunar si está instalado; si no, abre ranger en la terminal.\n'
-           printf 'Thunar NO viene en el ISO (para mantenerlo liviano). Instalarlo:\n'
-           printf '  %sdeb4me-extras%s  o  %ssudo apt install thunar%s\n' \
+        8) printf '%sExtras opcionales%s\n\n' "$TITULO_ON" "$TITULO_OFF"
+           printf 'Win + g abre Thunar o PCManFM si están instalados; si no, ranger.\n'
+           printf 'Win + b abre Firefox ESR, qutebrowser o el navegador disponible.\n'
+           printf 'No vienen en el ISO (para mantenerlo liviano). Instalarlos:\n'
+           printf '  %sdeb4me-extras%s  o  %ssudo apt install thunar pcmanfm firefox-esr qutebrowser%s\n' \
                "$ATAJO_ON" "$ATAJO_OFF" "$ATAJO_ON" "$ATAJO_OFF" ;;
         9) printf '%sNo volver a mostrar%s\n\n' "$TITULO_ON" "$TITULO_OFF"
            printf 'Crea %s y no se abre automáticamente al entrar a i3.\n' "$MARCA"
@@ -99,7 +100,7 @@ seccion_iniciacion() {
 1. ${ATAJO_ON}Win + Enter${ATAJO_OFF} │ Terminal (Alacritty o xterm según perfil)
 2. ${ATAJO_ON}Win + d${ATAJO_OFF} │ Lanzador de aplicaciones (dmenu)
 3. ${ATAJO_ON}Win + a${ATAJO_OFF} │ Ranger en la terminal
-4. ${ATAJO_ON}Win + b${ATAJO_OFF} │ Firefox (si está instalado)
+4. ${ATAJO_ON}Win + b${ATAJO_OFF} │ Firefox ESR, qutebrowser o el navegador disponible
 5. ${ATAJO_ON}Win + q${ATAJO_OFF} │ Cerrar ventana activa
 6. ${ATAJO_ON}Win + j / k / l / ñ${ATAJO_OFF} │ Foco: izquierda / abajo / arriba / derecha
 7. ${ATAJO_ON}Win + 1 … 0${ATAJO_OFF} │ Ir al escritorio (1: Base … 5: Inco)

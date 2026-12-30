@@ -142,8 +142,9 @@ accion_para() {
     case "$tag|$tecla" in
         i3\|"Win + Enter")            printf 'cmd\ti3-sensible-terminal' ;;
         i3\|"Win + d")                printf 'cmd\tdmenu_run' ;;
-        i3\|"Win + b")                printf 'cmd\tfirefox' ;;
+        i3\|"Win + b")                printf 'cmd\tdeb4me-navegador' ;;
         i3\|"Win + a")                printf 'cmd\ti3-sensible-terminal -e ranger' ;;
+        i3\|"Win + g")                printf 'cmd\tdeb4me-archivos' ;;
         i3\|"Win + q")                printf 'cmd\ti3-msg kill' ;;
         i3\|"Win + Flechas")          printf 'menu\tfocus' ;;
         i3\|"Win + j / k / l / ñ")    printf 'menu\tfocus' ;;

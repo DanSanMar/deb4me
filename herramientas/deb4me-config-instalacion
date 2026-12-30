@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # deb4me-config-instalacion — Configuración guiada tras instalar Deb4me
-# Pasos: idioma/teclado, red/WiFi, STK, atajos+alias y gestor de archivos
-# (Thunar opcional o ranger). Al terminar crea ~/.config/deb4me/configurado.
+# Pasos: idioma/teclado, red/WiFi, STK, atajos+alias, gestor de archivos
+# (Thunar, PCManFM o ranger) y navegador (Firefox ESR o qutebrowser).
+# Al terminar crea ~/.config/deb4me/configurado.
 #
 # Uso: deb4me-config-instalacion [--marcar|--estado|--help]
 
@@ -41,41 +42,96 @@ marcar_configurado() {
     : > "$MARCA" 2>/dev/null || true
 }
 
+normalizar_locale() {
+    local l="${1:-}"
+    l="$(printf '%s' "$l" | tr -d '[:space:]')"
+    case "$l" in
+        ''|es) l='es_ES.UTF-8' ;;
+        en) l='en_US.UTF-8' ;;
+        fr) l='fr_FR.UTF-8' ;;
+        de) l='de_DE.UTF-8' ;;
+        pt) l='pt_PT.UTF-8' ;;
+        C|C.UTF-8|C.utf8|C.utf-8|C.UTF8) l='C.UTF-8' ;;
+    esac
+    local base="$l" mod='' codec=''
+    case "$l" in *@*) base="${l%@*}"; mod="@${l#*@}" ;; esac
+    case "$base" in *.*) codec="${base#*.}"; base="${base%%.*}" ;; esac
+    case "$codec" in
+        ''|UTF-8|utf-8|utf8|UTF8) codec='UTF-8' ;;
+    esac
+    printf '%s.%s%s' "$base" "$codec" "$mod"
+}
+
+locale_valido() {
+    [[ "$1" =~ ^(C\.[A-Za-z0-9-]+|[a-z]{2,3}_[A-Z]{2}(\.UTF-8)?(@[A-Za-z0-9_-]+)?)$ ]]
+}
+
+teclado_para_locale() {
+    case "${1:-}" in
+        en_GB*|en_IE*) printf 'gb' ;;
+        en*)           printf 'us' ;;
+        fr*)           printf 'fr' ;;
+        de*)           printf 'de' ;;
+        pt*)           printf 'pt' ;;
+        it*)           printf 'it' ;;
+        *)             printf 'es' ;;
+    esac
+}
+
+kbd_valido() {
+    [[ "$1" =~ ^[a-z]{2,8}([-+][a-z0-9]+)?(,[a-z]{2,8}([-+][a-z0-9]+)?)*$ ]]
+}
+
+guardar_preferencia() {
+    local clave="$1" valor="$2" dir="${XDG_CONFIG_HOME:-$HOME/.config}/deb4me"
+    mkdir -p "$dir" 2>/dev/null || true
+    if [ -n "$valor" ]; then
+        printf '%s\n' "$valor" > "$dir/$clave" 2>/dev/null || true
+    else
+        rm -f "$dir/$clave" 2>/dev/null || true
+    fi
+}
+
 # ---------- 1. Idioma y teclado ----------
 
 paso_idioma_teclado() {
     limpiar
     printf '%s=== Idioma y teclado ===%s\n\n' "$TITULO_ON" "$TITULO_OFF"
-    printf '1) Español (es_ES.UTF-8, teclado es) [por defecto]\n'
-    printf '2) English (en_US.UTF-8, teclado us)\n'
-    printf '3) Otro idioma / teclado\n'
+    printf '1) Español    (es_ES.UTF-8, teclado es) [por defecto]\n'
+    printf '2) English    (en_US.UTF-8, teclado us)\n'
+    printf '3) Français   (fr_FR.UTF-8, teclado fr)\n'
+    printf '4) Deutsch    (de_DE.UTF-8, teclado de)\n'
+    printf '5) Português  (pt_PT.UTF-8, teclado pt)\n'
+    printf '6) Otro idioma / teclado\n'
     printf 'Elige una opción [1]: '
     local op lang kbd kbd_in lang_re
     read -r op || true
-    case "$op" in
+    case "${op:-1}" in
         2) lang='en_US.UTF-8'; kbd='us' ;;
-        3)
-            printf 'Código de locale (p. ej. fr_FR.UTF-8): '
+        3) lang='fr_FR.UTF-8'; kbd='fr' ;;
+        4) lang='de_DE.UTF-8'; kbd='de' ;;
+        5) lang='pt_PT.UTF-8'; kbd='pt' ;;
+        6)
+            printf 'Código de locale (p. ej. fr_FR, fr_FR.UTF-8 o ca_ES.UTF-8@valencia): '
             read -r lang || true
-            [ -n "${lang:-}" ] || lang='es_ES.UTF-8'
-            printf 'Distribución de teclado (es/us/fr/de/pt...): '
-            read -r kbd || true
-            [ -n "${kbd:-}" ] || kbd='es'
+            lang="$(normalizar_locale "${lang:-es_ES.UTF-8}")"
+            if ! locale_valido "$lang"; then
+                error "Locale inválido: $lang (se usa es_ES.UTF-8)"
+                lang='es_ES.UTF-8'
+            fi
+            kbd="$(teclado_para_locale "$lang")"
             ;;
         *) lang='es_ES.UTF-8'; kbd='es' ;;
     esac
 
     printf 'Distribución de teclado [%s]: ' "$kbd"
     read -r kbd_in || true
-    [ -n "$kbd_in" ] && kbd="$kbd_in"
-    case "$kbd" in
-        [a-z][a-z]) ;;
-        *) error "Teclado inválido: $kbd (se usa es)"; kbd='es' ;;
-    esac
-    case "$lang" in
-        *.*) ;;
-        *) lang="${lang}.UTF-8" ;;
-    esac
+    [ -n "${kbd_in:-}" ] && kbd="$kbd_in"
+    kbd="${kbd,,}"
+    if ! kbd_valido "$kbd"; then
+        error "Teclado inválido: $kbd (se usa es)"
+        kbd='es'
+    fi
 
     # Teclado: persistente en /etc/default/keyboard y sesión X actual
     if [ -f /etc/default/keyboard ]; then
@@ -339,50 +395,105 @@ paso_atajos() {
     pausa
 }
 
-# ---------- 5. Gestor de archivos (Thunar o ranger) ----------
+# ---------- 5. Gestor de archivos (Thunar, PCManFM o ranger) ----------
 
 paso_gestor_archivos() {
     limpiar
     printf '%s=== Gestor de archivos ===%s\n\n' "$TITULO_ON" "$TITULO_OFF"
     printf '1) %sThunar%s · gestor gráfico ligero (opcional; se instala ahora si falta)\n' "$ATAJO_ON" "$ATAJO_OFF"
-    printf '2) %sranger%s · gestor en terminal (ya incluido en el ISO)\n' "$ATAJO_ON" "$ATAJO_OFF"
+    printf '2) %sPCManFM%s · gestor gráfico ligero (opcional; se instala ahora si falta)\n' "$ATAJO_ON" "$ATAJO_OFF"
+    printf '3) %sranger%s · gestor en terminal (ya incluido en el ISO)\n' "$ATAJO_ON" "$ATAJO_OFF"
     printf 'Elige una opción [1]: '
-    local op
+    local op paq nombre
     read -r op || true
-    case "$op" in
-        2)
+    case "${op:-1}" in
+        2) paq='pcmanfm'; nombre='PCManFM' ;;
+        3) paq='ranger';  nombre='ranger' ;;
+        *) paq='thunar';  nombre='Thunar' ;;
+    esac
+    case "$paq" in
+        ranger)
             if command -v ranger >/dev/null 2>&1; then
-                aviso 'ranger está instalado: Win+a lo abre y Win+g lo usará si no hay Thunar.'
+                guardar_preferencia archivos ranger
+                aviso 'ranger está instalado: Win+a lo abre y Win+g lo usará.'
             else
                 error 'ranger no está instalado.'
             fi
             ;;
         *)
-            if command -v thunar >/dev/null 2>&1; then
-                aviso 'Thunar ya está instalado; Win+g lo abrirá automáticamente.'
+            if command -v "$paq" >/dev/null 2>&1; then
+                guardar_preferencia archivos "$paq"
+                aviso "$nombre ya está instalado; Win+g lo abrirá."
             else
-                printf 'Instalando Thunar (necesita conexión a Internet)...\n'
-                if como_root apt-get update -qq && como_root apt-get install -y --no-install-recommends thunar; then
-                    if command -v thunar >/dev/null 2>&1; then
-                        aviso 'Thunar instalado; Win+g lo abrirá automáticamente.'
+                printf 'Instalando %s (necesita conexión a Internet)...\n' "$nombre"
+                if como_root apt-get update -qq && como_root apt-get install -y --no-install-recommends "$paq"; then
+                    if command -v "$paq" >/dev/null 2>&1; then
+                        guardar_preferencia archivos "$paq"
+                        aviso "$nombre instalado; Win+g lo abrirá."
                     else
-                        error 'apt terminó pero thunar no aparece; Win+g usará ranger.'
+                        error "apt terminó pero $paq no aparece; Win+g usará el siguiente disponible."
                     fi
                 else
-                    error 'No se pudo instalar Thunar (¿sin red?). Win+g usará ranger.'
+                    error "No se pudo instalar $nombre (¿sin red?). Win+g usará ranger si no hay otro."
                 fi
             fi
             ;;
     esac
 
     if [ -f "$HOME/.config/i3/config" ] && grep -q 'deb4me-archivos' "$HOME/.config/i3/config"; then
-        aviso 'Atajo Win+g verificado: usa deb4me-archivos (Thunar si existe, si no ranger).'
+        aviso 'Atajo Win+g verificado: usa deb4me-archivos (preferencia o Thunar/PCManFM; si no, ranger).'
     elif [ ! -f "$HOME/.config/i3/config" ] && [ -f /etc/skel/.config/i3/config ]; then
         mkdir -p "$HOME/.config/i3"
         cp -a /etc/skel/.config/i3/config "$HOME/.config/i3/config" \
             && aviso 'Configuración de i3 restaurada desde /etc/skel.'
     else
         aviso 'Nota: Win+g está definido en el perfil de i3 como deb4me-archivos.'
+    fi
+    pausa
+}
+
+# ---------- 6. Navegador (Firefox ESR o qutebrowser) ----------
+
+paso_navegador() {
+    limpiar
+    printf '%s=== Navegador ===%s\n\n' "$TITULO_ON" "$TITULO_OFF"
+    printf '1) %sFirefox ESR%s · firefox-esr (navegador completo) [por defecto]\n' "$ATAJO_ON" "$ATAJO_OFF"
+    printf '2) %squtebrowser%s · navegador ligero con atajos tipo Vim\n' "$ATAJO_ON" "$ATAJO_OFF"
+    printf '3) %sNo instalar / dejar como esté%s\n' "$ATAJO_ON" "$ATAJO_OFF"
+    printf 'Elige una opción [1]: '
+    local op paq nombre
+    read -r op || true
+    case "${op:-1}" in
+        2) paq='qutebrowser'; nombre='qutebrowser' ;;
+        3) aviso 'Sin cambios en el navegador.'; pausa; return 0 ;;
+        *) paq='firefox-esr'; nombre='Firefox ESR' ;;
+    esac
+
+    if command -v "$paq" >/dev/null 2>&1; then
+        guardar_preferencia navegador "$paq"
+        aviso "$nombre ya está instalado; Win+b lo abrirá."
+    else
+        printf 'Instalando %s (necesita conexión a Internet)...\n' "$nombre"
+        if como_root apt-get update -qq && como_root apt-get install -y --no-install-recommends "$paq"; then
+            if command -v "$paq" >/dev/null 2>&1; then
+                guardar_preferencia navegador "$paq"
+                aviso "$nombre instalado; Win+b lo abrirá."
+            else
+                error "apt terminó pero $paq no aparece; Win+b usará el navegador disponible."
+            fi
+        else
+            error "No se pudo instalar $nombre (¿sin red?)."
+        fi
+    fi
+
+    if [ -f "$HOME/.config/i3/config" ] && grep -q 'deb4me-navegador' "$HOME/.config/i3/config"; then
+        aviso 'Atajo Win+b verificado: usa deb4me-navegador.'
+    elif [ ! -f "$HOME/.config/i3/config" ] && [ -f /etc/skel/.config/i3/config ]; then
+        mkdir -p "$HOME/.config/i3"
+        cp -a /etc/skel/.config/i3/config "$HOME/.config/i3/config" \
+            && aviso 'Configuración de i3 restaurada desde /etc/skel.'
+    else
+        aviso 'Nota: Win+b está definido en el perfil de i3 como deb4me-navegador.'
     fi
     pausa
 }
@@ -396,12 +507,13 @@ menu_principal() {
         printf '%sDeb4me — Configuración inicial%s\n' "$TITULO_ON" "$TITULO_OFF"
         printf '\nConfigura tu sistema recién instalado paso a paso.\n\n'
         menu="$(cat <<EOF
-1. ${ATAJO_ON}Idioma y teclado${ATAJO_OFF} · es/en/otro · persiste en /etc/default
+1. ${ATAJO_ON}Idioma y teclado${ATAJO_OFF} · es/en/fr/de/pt u otro · persiste en /etc/default
 2. ${ATAJO_ON}Red / WiFi${ATAJO_OFF} · nmcli + fzf (o nmtui)
 3. ${ATAJO_ON}Instalar / copiar STK${ATAJO_OFF} · ~/STK y variables de entorno
 4. ${ATAJO_ON}Atajos y alias${ATAJO_OFF} · ~/bin/atajos, ATAJOS.md y custom.md
-5. ${ATAJO_ON}Gestor de archivos${ATAJO_OFF} · Thunar (opcional) o ranger
-6. ${ATAJO_ON}Terminar y salir${ATAJO_OFF} · marca el sistema como configurado
+5. ${ATAJO_ON}Gestor de archivos${ATAJO_OFF} · Thunar, PCManFM o ranger
+6. ${ATAJO_ON}Navegador${ATAJO_OFF} · Firefox ESR o qutebrowser
+7. ${ATAJO_ON}Terminar y salir${ATAJO_OFF} · marca el sistema como configurado
 EOF
 )"
         if command -v fzf >/dev/null 2>&1; then
@@ -411,7 +523,7 @@ EOF
                 --color="$FZF_COLORES" --no-multi 2>/dev/null)" || return 0
         else
             printf '%s\n\n' "$menu"
-            printf 'Elige una opción [1-6]: '
+            printf 'Elige una opción [1-7]: '
             read -r sel || return 0
         fi
         case "${sel%%.*}" in
@@ -420,7 +532,8 @@ EOF
             3) paso_stk ;;
             4) paso_atajos ;;
             5) paso_gestor_archivos ;;
-            6)
+            6) paso_navegador ;;
+            7)
                 marcar_configurado
                 aviso 'Configuración terminada. Ya tienes un sistema Deb4me funcional.'
                 return 0

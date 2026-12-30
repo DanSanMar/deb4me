@@ -1,12 +1,30 @@
 #!/usr/bin/env bash
 # deb4me-archivos — abre el gestor de archivos disponible
-# Si Thunar está instalado (opcional), lo abre; si no, ranger en la terminal.
-# Asignado a Win+g en i3 (Win+a sigue abriendo ranger directamente).
+# Preferencia en ~/.config/deb4me/archivos (thunar|pcmanfm|ranger).
+# Si no hay preferencia o no está instalada, usa Thunar/PCManFM si existen y
+# como alternativa ranger en la terminal. Asignado a Win+g en i3
+# (Win+a sigue abriendo ranger directamente).
+
+PREF_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/deb4me/archivos"
+PREF=""
+[ -r "$PREF_FILE" ] && PREF="$(head -n1 "$PREF_FILE" 2>/dev/null | tr -d '[:space:]')"
+
+abrir_ranger() {
+    local term="${TERMINAL:-xterm}"
+    command -v "$term" >/dev/null 2>&1 || term=xterm
+    exec "$term" -e ranger "$@"
+}
+
+case "$PREF" in
+    thunar)  command -v thunar  >/dev/null 2>&1 && exec thunar "$@" ;;
+    pcmanfm) command -v pcmanfm >/dev/null 2>&1 && exec pcmanfm "$@" ;;
+    ranger)  abrir_ranger "$@" ;;
+esac
 
 if command -v thunar >/dev/null 2>&1; then
     exec thunar "$@"
 fi
-
-TERM_CMD="${TERMINAL:-xterm}"
-command -v "$TERM_CMD" >/dev/null 2>&1 || TERM_CMD=xterm
-exec "$TERM_CMD" -e ranger "$@"
+if command -v pcmanfm >/dev/null 2>&1; then
+    exec pcmanfm "$@"
+fi
+abrir_ranger "$@"

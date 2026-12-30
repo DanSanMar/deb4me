@@ -10,7 +10,9 @@
 #   sudo deb4me-instalar --dry-run /dev/sdX
 #       Solo muestra el plan; no modifica nada.
 #   sudo deb4me-instalar --ejecutar /dev/sdX --usuario NOMBRE --password CLAVE \
-#                        --perfil minimo|estandar [--lang es|en] [--kbd es|us]
+#                        --perfil minimo|estandar [--lang es_ES.UTF-8] [--kbd es] \
+#                        [--navegador firefox-esr|qutebrowser|ninguno] \
+#                        [--archivos thunar|pcmanfm|ranger]
 #       Instalación no interactiva (además pide YES).
 
 set -euo pipefail
@@ -27,6 +29,10 @@ KBD=""
 USUARIO_SET=0
 PASSWORD_SET=0
 PERFIL_SET=0
+NAVEGADOR=""
+ARCHIVOS=""
+NAVEGADOR_SET=0
+ARCHIVOS_SET=0
 
 FZF_COLORES="${FZF_COLORES:-border:#ff5555,pointer:#92ff92,header:#5fb2ff,label:#5fb2ff,prompt:#5fb2ff,marker:#92ff92,fg+:-1:bold,bg+:236,hl:-1:underline,hl+:-1:bold:underline}"
 
@@ -48,12 +54,14 @@ Opciones:
   --usuario NOMBRE     Nombre de usuario a crear (por defecto: preguntar)
   --password CLAVE     Contraseña del usuario (por defecto: preguntar)
   --perfil PERFIL      estandar (por defecto) o minimo
-  --lang CODIGO        Código de idioma (es, en u otro xx_XX.UTF-8)
+  --lang CODIGO        Código de idioma (es, en, fr, de, pt o xx_XX.UTF-8)
   --kbd DISTRIB        Distribución de teclado (es, us, fr, de, pt...)
+  --navegador NAV      firefox-esr (por defecto), qutebrowser o ninguno
+  --archivos GESTOR    thunar, pcmanfm o ranger (por defecto)
   -h, --help           Muestra esta ayuda
 
 Crea 3 particiones GPT: BIOS Boot 1M + EFI 512M + raíz ext4.
-Formatea y borra el disco indicado. 
+Formatea y borra el disco indicado.
 EOF
 }
 
@@ -66,6 +74,8 @@ while [ $# -gt 0 ]; do
         --perfil)   PERFIL="${2:-}"; PERFIL_SET=1; shift 2 ;;
         --lang)     LANG_CODE="${2:-}"; shift 2 ;;
         --kbd)      KBD="${2:-}"; shift 2 ;;
+        --navegador) NAVEGADOR="${2:-}"; NAVEGADOR_SET=1; shift 2 ;;
+        --archivos)  ARCHIVOS="${2:-}"; ARCHIVOS_SET=1; shift 2 ;;
         -h|--help)  ayuda; exit 0 ;;
         /dev/*)     DISCO="$1"; shift ;;
         *) err "Argumento desconocido: $1"; exit 2 ;;
@@ -74,6 +84,14 @@ done
 
 [ "$(id -u)" -eq 0 ] || { err 'Necesita root. Usa: sudo deb4me-instalar'; exit 1; }
 case "$PERFIL" in minimo|estandar) ;; *) err "Perfil inválido: $PERFIL"; exit 2 ;; esac
+case "$NAVEGADOR" in
+    ""|firefox-esr|qutebrowser|ninguno) ;;
+    *) err "Navegador inválido: $NAVEGADOR (usa firefox-esr, qutebrowser o ninguno)"; exit 2 ;;
+esac
+case "$ARCHIVOS" in
+    ""|thunar|pcmanfm|ranger) ;;
+    *) err "Gestor de archivos inválido: $ARCHIVOS (usa thunar, pcmanfm o ranger)"; exit 2 ;;
+esac
 
 if [ -z "$DISCO" ]; then
     if [ "$DRY_RUN" -eq 1 ]; then
@@ -95,22 +113,74 @@ hay_internet() {
     ping -c 1 -W 2 1.1.1.1 >/dev/null 2>&1 || getent hosts deb.debian.org >/dev/null 2>&1
 }
 
+normalizar_locale() {
+    local l="${1:-}"
+    l="$(printf '%s' "$l" | tr -d '[:space:]')"
+    case "$l" in
+        ''|es) l='es_ES.UTF-8' ;;
+        en) l='en_US.UTF-8' ;;
+        fr) l='fr_FR.UTF-8' ;;
+        de) l='de_DE.UTF-8' ;;
+        pt) l='pt_PT.UTF-8' ;;
+        C|C.UTF-8|C.utf8|C.utf-8|C.UTF8) l='C.UTF-8' ;;
+    esac
+
+    local base="$l" mod='' codec=''
+    case "$l" in *@*) base="${l%@*}"; mod="@${l#*@}" ;; esac
+    case "$base" in *.*) codec="${base#*.}"; base="${base%%.*}" ;; esac
+    case "$codec" in
+        ''|UTF-8|utf-8|utf8|UTF8) codec='UTF-8' ;;
+    esac
+    printf '%s.%s%s' "$base" "$codec" "$mod"
+}
+
+locale_valido() {
+    # C.UTF-8 o idioma_TERRITORIO[.UTF-8][@modificador]
+    [[ "$1" =~ ^(C\.[A-Za-z0-9-]+|[a-z]{2,3}_[A-Z]{2}(\.UTF-8)?(@[A-Za-z0-9_-]+)?)$ ]]
+}
+
+teclado_para_locale() {
+    case "${1:-}" in
+        en_GB*|en_IE*) printf 'gb' ;;
+        en*)           printf 'us' ;;
+        fr*)           printf 'fr' ;;
+        de*)           printf 'de' ;;
+        pt*)           printf 'pt' ;;
+        it*)           printf 'it' ;;
+        *)             printf 'es' ;;
+    esac
+}
+
+kbd_valido() {
+    # Minúsculas; layouts de 2-8 chars, variantes (-/+) o listas (es,us).
+    [[ "$1" =~ ^[a-z]{2,8}([-+][a-z0-9]+)?(,[a-z]{2,8}([-+][a-z0-9]+)?)*$ ]]
+}
+
 elegir_idioma_teclado() {
     printf '\n=== Idioma y teclado ===\n'
 
     # --- 1. Idioma ---------------------------------------------------------
-    # Tabla de opciones: código de locale + teclado sugerido.
     local -A IDIOMAS=(
-        [1]="es_ES.UTF-8:es"
-        [2]="en_US.UTF-8:us"
-        [3]="fr_FR.UTF-8:fr"
-        [4]="de_DE.UTF-8:de"
-        [5]="pt_PT.UTF-8:pt"
+        [1]='es_ES.UTF-8:es'
+        [2]='en_US.UTF-8:us'
+        [3]='fr_FR.UTF-8:fr'
+        [4]='de_DE.UTF-8:de'
+        [5]='pt_PT.UTF-8:pt'
     )
     local op lang_def kbd_def k kbd_sugerido kbd_candidato
+    local lang_sugerido='es_ES.UTF-8' lang_cli_ok=0
 
-    # Si ya venía un locale por CLI, úsalo como sugerencia por defecto.
-    local lang_sugerido="${LANG_CODE:-es_ES.UTF-8}"
+    # Si ya venía un locale por CLI, normalízalo y úsalo como opción por defecto.
+    if [ -n "${LANG_CODE:-}" ]; then
+        lang_sugerido="$(normalizar_locale "$LANG_CODE")"
+        if locale_valido "$lang_sugerido"; then
+            lang_cli_ok=1
+        else
+            printf 'Aviso: --lang "%s" no es un locale UTF-8 válido; se usará es_ES.UTF-8.\n' \
+                "$LANG_CODE" >&2
+            lang_sugerido='es_ES.UTF-8'
+        fi
+    fi
 
     printf 'Idioma del sistema:\n'
     printf '  1) Español       (es_ES.UTF-8, teclado es)\n'
@@ -120,12 +190,15 @@ elegir_idioma_teclado() {
     printf '  5) Português     (pt_PT.UTF-8, teclado pt)\n'
     printf '  6) Otro (introducir manualmente)\n'
 
-    read -r -p "Elige idioma [${lang_sugerido} / 1]: " op || true
+    if [ "$lang_cli_ok" -eq 1 ]; then
+        read -r -p "Elige idioma [Enter conserva ${lang_sugerido}, 1-6]: " op || true
+    else
+        read -r -p 'Elige idioma [1]: ' op || true
+    fi
     op="${op:-}"
 
-    if [ -z "$op" ] && [ -n "${LANG_CODE:-}" ]; then
-        lang_def="$LANG_CODE"
-        kbd_def="${KBD:-es}"
+    if [ -z "$op" ] && [ "$lang_cli_ok" -eq 1 ]; then
+        lang_def="$lang_sugerido"
     else
         op="${op:-1}"
         case "$op" in
@@ -134,33 +207,31 @@ elegir_idioma_teclado() {
                 kbd_def="${IDIOMAS[$op]##*:}"
                 ;;
             6)
-                read -r -p 'Código de locale (p. ej. ca_ES.UTF-8 o ca_ES.UTF-8@valencia): ' lang_def || true
-                lang_def="${lang_def:-es_ES.UTF-8}"
-                # Acepta C.UTF-8, xx_XX(.CODEC)? y modificadores opcionales (@variante).
-                if ! [[ "$lang_def" =~ ^(C(\.[A-Za-z0-9-]+)?|[a-z]{2,3}_[A-Z]{2}(\.[A-Za-z0-9-]+)?(@[A-Za-z0-9_-]+)?)$ ]]; then
-                    printf 'Aviso: "%s" no parece un locale válido; se usará es_ES.UTF-8.\n' \
+                read -r -p 'Código de locale (p. ej. fr_FR, fr_FR.UTF-8 o ca_ES.UTF-8@valencia): ' lang_def || true
+                lang_def="$(normalizar_locale "${lang_def:-es_ES.UTF-8}")"
+                if ! locale_valido "$lang_def"; then
+                    printf 'Aviso: "%s" no parece un locale UTF-8 válido; se usará es_ES.UTF-8.\n' \
                         "$lang_def" >&2
                     lang_def='es_ES.UTF-8'
                 fi
-                read -r -p 'Distribución de teclado (p. ej. es, us, latam, fr, de, pt): ' kbd_def || true
-                kbd_def="${kbd_def:-es}"
                 ;;
             *)
                 printf 'Opción no válida; se usará Español.\n' >&2
                 lang_def='es_ES.UTF-8'
-                kbd_def='es'
                 ;;
         esac
     fi
+    # El teclado sugerido sigue al idioma, salvo que --kbd lo haya fijado.
+    [ -n "${kbd_def:-}" ] || kbd_def="$(teclado_para_locale "$lang_def")"
 
     # --- 2. Teclado --------------------------------------------------------
     kbd_sugerido="${KBD:-$kbd_def}"
+    kbd_sugerido="${kbd_sugerido,,}"
     read -r -p "Teclado [${kbd_sugerido}] (Enter para aceptar): " k || true
     kbd_candidato="${k:-$kbd_sugerido}"
-
-    # Normaliza a minúsculas; permite layouts de 2-8 chars, variantes (-/+) o listas (es,us).
     kbd_candidato="${kbd_candidato,,}"
-    if [[ ! "$kbd_candidato" =~ ^[a-z]{2,8}([-+][a-z0-9]+)?(,[a-z]{2,8}([-+][a-z0-9]+)?)*$ ]]; then
+
+    if ! kbd_valido "$kbd_candidato"; then
         printf 'Aviso: teclado "%s" no válido; se usará %s.\n' "$kbd_candidato" "$kbd_def" >&2
         kbd_candidato="$kbd_def"
     fi
@@ -337,6 +408,36 @@ elegir_perfil() {
     msg "Perfil: $PERFIL"
 }
 
+elegir_navegador() {
+    printf '\n=== Navegador ===\n'
+    printf '1) Firefox ESR (firefox-esr) · navegador completo [por defecto]\n'
+    printf '2) qutebrowser · navegador ligero con atajos tipo Vim\n'
+    printf '3) Ninguno\n'
+    local op
+    read -r -p 'Elige navegador [1]: ' op || true
+    case "$op" in
+        2) NAVEGADOR='qutebrowser' ;;
+        3) NAVEGADOR='ninguno' ;;
+        *) NAVEGADOR='firefox-esr' ;;
+    esac
+    msg "Navegador: $NAVEGADOR"
+}
+
+elegir_gestor_archivos() {
+    printf '\n=== Gestor de archivos ===\n'
+    printf '1) Thunar · gestor gráfico ligero\n'
+    printf '2) PCManFM · gestor gráfico ligero\n'
+    printf '3) ranger · gestor en terminal (ya incluido) [por defecto]\n'
+    local op
+    read -r -p 'Elige gestor de archivos [3]: ' op || true
+    case "$op" in
+        1) ARCHIVOS='thunar' ;;
+        2) ARCHIVOS='pcmanfm' ;;
+        *) ARCHIVOS='ranger' ;;
+    esac
+    msg "Gestor de archivos: $ARCHIVOS"
+}
+
 pedir_usuario() {
     local u
     while true; do
@@ -370,13 +471,15 @@ pedir_password() {
 
 if [ "$DRY_RUN" -eq 1 ]; then
     echo '=== Plan de instalación de Deb4me (SIMULACIÓN) ==='
-    echo "  Disco:   $DISCO"
-    echo "  Perfil:  $PERFIL"
-    echo "  Usuario: ${USUARIO:-(se pregunta al instalar)}"
+    echo "  Disco:     $DISCO"
+    echo "  Perfil:    $PERFIL"
+    echo "  Navegador: ${NAVEGADOR:-firefox-esr}"
+    echo "  Archivos:  ${ARCHIVOS:-ranger}"
+    echo "  Usuario:   ${USUARIO:-(se pregunta al instalar)}"
     echo '  1. Tabla GPT: BIOS Boot 1M + EFI 512M + raíz ext4'
     echo '  2. debootstrap trixie en /mnt/deb4me-target'
     echo '  3. Copiar /usr/local/share/deb4me, /etc/skel y aplicar perfil'
-    echo '  4. Instalar paquetes del perfil + GRUB (BIOS+UEFI)'
+    echo '  4. Instalar paquetes del perfil, navegador/archivos opcionales + GRUB (BIOS+UEFI)'
     echo '  5. Escribir locale/teclado, red, usuario, contraseña y autologin'
     printf '\nSimulación completada. Nada se ha modificado.\n'
     printf 'Para instalar de verdad: sudo deb4me-instalar --ejecutar %s\n' "$DISCO"
@@ -395,11 +498,27 @@ if [ "$MODO_WIZARD" -eq 1 ]; then
     fi
     configurar_red || true
     [ "$PERFIL_SET" -eq 1 ] || elegir_perfil
+    [ "$NAVEGADOR_SET" -eq 1 ] || elegir_navegador
+    [ "$ARCHIVOS_SET" -eq 1 ] || elegir_gestor_archivos
     elegir_disco
 else
     # Instalación con disco indicado: completar valores por defecto
     [ -n "${LANG_CODE:-}" ] || LANG_CODE='es_ES.UTF-8'
-    [ -n "${KBD:-}" ] || KBD='es'
+    [ "$NAVEGADOR_SET" -eq 1 ] || NAVEGADOR='firefox-esr'
+    [ "$ARCHIVOS_SET" -eq 1 ] || ARCHIVOS='ranger'
+fi
+
+# Normaliza/valida también los valores recibidos por CLI en modo asistente
+LANG_CODE="$(normalizar_locale "${LANG_CODE:-es_ES.UTF-8}")"
+if ! locale_valido "$LANG_CODE"; then
+    err "Idioma inválido: $LANG_CODE (ejemplo: es_ES.UTF-8)"
+    exit 2
+fi
+[ -n "${KBD:-}" ] || KBD="$(teclado_para_locale "$LANG_CODE")"
+KBD="${KBD,,}"
+if ! kbd_valido "$KBD"; then
+    err "Teclado inválido: $KBD (ejemplo: es, us, latam, es,us)"
+    exit 2
 fi
 
 # Completar valores que falten (también en --ejecutar /dev/sdX)
@@ -415,6 +534,8 @@ fi
 printf '\n=== Resumen de la instalación ===\n'
 printf '  Disco:     %s\n' "$DISCO"
 printf '  Perfil:    %s\n' "$PERFIL"
+printf '  Navegador: %s\n' "$NAVEGADOR"
+printf '  Archivos:  %s\n' "$ARCHIVOS"
 printf '  Usuario:   %s\n' "$USUARIO"
 printf '  Idioma:    %s\n' "$LANG_CODE"
 printf '  Teclado:   %s\n' "$KBD"
@@ -531,6 +652,13 @@ if [ -f "$LISTAS_DIR/deb4me.${PERFIL}.list.chroot" ]; then
     LISTAS+=("$LISTAS_DIR/deb4me.${PERFIL}.list.chroot")
 fi
 mapfile -t PAQUETES < <(grep -hvE '^[[:space:]]*(#|$)' "${LISTAS[@]}" | grep -v '^live-' | sort -u)
+case "$NAVEGADOR" in
+    firefox-esr|qutebrowser) PAQUETES+=("$NAVEGADOR") ;;
+esac
+case "$ARCHIVOS" in
+    thunar|pcmanfm) PAQUETES+=("$ARCHIVOS") ;;
+esac
+mapfile -t PAQUETES < <(printf '%s\n' "${PAQUETES[@]}" | sort -u)
 [ "${#PAQUETES[@]}" -gt 0 ] || { err 'La lista de paquetes está vacía'; exit 1; }
 
 mkdir -p "$TARGET/dev/pts"
@@ -624,6 +752,21 @@ if [ -n "$HOME_DIR" ] && [ -d "$HOME_DIR" ]; then
         cp -a /usr/local/share/deb4me/stk/. "$HOME_DIR/STK/"
         rm -rf "$HOME_DIR/STK/.git"
     fi
+    # Preferencias elegidas en el instalador para los lanzadores Win+b / Win+g
+    mkdir -p "$HOME_DIR/.config/deb4me"
+    case "$NAVEGADOR" in
+        firefox-esr|qutebrowser)
+            printf '%s\n' "$NAVEGADOR" > "$HOME_DIR/.config/deb4me/navegador"
+            ;;
+        ninguno|"")
+            rm -f "$HOME_DIR/.config/deb4me/navegador"
+            ;;
+    esac
+    case "$ARCHIVOS" in
+        thunar|pcmanfm|ranger)
+            printf '%s\n' "$ARCHIVOS" > "$HOME_DIR/.config/deb4me/archivos"
+            ;;
+    esac
     chown -R "$USUARIO:$USUARIO" "$HOME_DIR"
 fi
 
@@ -654,6 +797,7 @@ ESTADO=0
 if PAQUETES_STR="${PAQUETES[*]}" \
    USUARIO="$USUARIO" PASSWORD="$PASSWORD" PERFIL="$PERFIL" \
    DISCO="$DISCO" LANG_CODE="$LANG_CODE" KBD="$KBD" \
+   NAVEGADOR="$NAVEGADOR" ARCHIVOS="$ARCHIVOS" \
    chroot "$TARGET" /bin/bash /tmp/deb4me-chroot-install.sh; then
     ESTADO=0
 else

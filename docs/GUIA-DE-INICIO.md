@@ -25,12 +25,14 @@ Si eliges **3. Instalar Deb4me en el disco**, al iniciar sesión se abre
 automáticamente el asistente `sudo deb4me-instalar`. Pregunta antes de tocar el
 disco:
 
-1. Idioma y teclado.
+1. Idioma y teclado (español, inglés, francés, alemán, portugués u otro).
 2. Red / WiFi (si ya hay Internet, permite omitirlo).
 3. Perfil (`estandar` o `minimo`).
-4. Disco destino (omite el medio de arranque vivo).
-5. Usuario y contraseña (por defecto propone `deb4me`).
-6. Confirmación escribiendo `YES`.
+4. Navegador: Firefox ESR, qutebrowser o ninguno.
+5. Gestor de archivos: Thunar, PCManFM o ranger (ya incluido).
+6. Disco destino (omite el medio de arranque vivo).
+7. Usuario y contraseña (por defecto propone `deb4me`).
+8. Confirmación escribiendo `YES`.
 
 Después particiona GPT (BIOS Boot 1 MB + EFI 512 MB + raíz ext4), ejecuta
 `debootstrap` de Debian 13, instala los paquetes del perfil, crea el usuario y
@@ -41,7 +43,7 @@ El home del usuario instalado **no queda vacío**: ya contiene `ATAJOS.md`,
 Los archivos de configuración son dotfiles (`~/.config/i3/config`, `~/.zshrc`,
 etc.), así que no se ven con un `ls` normal; usa `ls -a`. En el **primer inicio
 del sistema instalado** se abre solo `deb4me-config-instalacion` para terminar
-de ajustar idioma, red, STK, atajos y el gestor de archivos.
+de ajustar idioma, red, STK, atajos, gestor de archivos y navegador.
 
 ## 2. La guía interactiva
 
@@ -63,7 +65,8 @@ En i3, **`k` = abajo** y **`l` = arriba** (patrón girado, no Vim).
 | `Win + Enter` | Abrir terminal (Alacritty o xterm según perfil) |
 | `Win + d` | Lanzador dmenu |
 | `Win + a` | Ranger (gestor de archivos en terminal) |
-| `Win + g` | Thunar si se instaló (opcional), si no ranger |
+| `Win + b` | Navegador: Firefox ESR, qutebrowser o el disponible |
+| `Win + g` | Thunar o PCManFM si se instaló; si no ranger |
 | `Win + q` | Cerrar ventana activa |
 | `Win + j / k / l / ñ` | Mover foco (izq / abajo / arriba / der) |
 | `Win + Shift + j / k / l / ñ` | Mover ventana activa |
@@ -87,8 +90,9 @@ Deb4me no arranca `nm-applet` ni tiene botón de WiFi en la barra: **todo se hac
 2. **Red / WiFi** — lista redes con `nmcli` + fzf, pide la contraseña y verifica con `ping`.
 3. **Instalar / copiar STK** — activa la copia editable `~/STK` y ajusta `STK_DIR`/`PATH` (ya viene copiada por el instalador).
 4. **Atajos y alias** — asegura `~/bin/atajos`, `~/ATAJOS.md` y `~/.config/atajos/custom.md` (ya vienen preparados) y añade el alias `atajos` en `.zshrc` y `.bashrc`.
-5. **Gestor de archivos** — Thunar (opcional, lo instala si falta) o ranger (ya incluido).
-6. **Terminar** — crea `~/.config/deb4me/configurado` para no volver a abrirse sola.
+5. **Gestor de archivos** — Thunar o PCManFM (opcionales, los instala si faltan) o ranger (ya incluido).
+6. **Navegador** — Firefox ESR o qutebrowser (opcionales, los instala si faltan).
+7. **Terminar** — crea `~/.config/deb4me/configurado` para no volver a abrirse sola.
 
 También puedes abrirla cuando quieras con `Win + c`, o usar el gestor de configuración alternativo (WiFi primero y reparación):
 
@@ -141,15 +145,17 @@ sudo stk
 
 El wrapper ofrece además un menú «Entorno» con atajos, guías, perfil y replicación. En i3 también está en `Win+Shift+p`.
 
-## 8. Gestor de archivos gráfico (opcional)
+## 8. Navegador y gestor de archivos gráfico (opcionales)
 
-Por defecto **no se instala Thunar** para mantener el ISO liviano. `Win + g` abre Thunar si está instalado y, si no, abre ranger en la terminal. Para añadirlo bajo demanda (sin reconstruir el ISO):
+Por defecto **no se incluyen en el ISO** Firefox ESR, qutebrowser, Thunar ni PCManFM para mantenerlo liviano. El instalador y `deb4me-config-instalacion` permiten elegirlos e instalarlos; también bajo demanda (sin reconstruir el ISO):
 
 ```sh
-deb4me-extras     # menú fzf: Thunar, Firefox, Geany
+deb4me-extras     # menú fzf: Thunar, PCManFM, Firefox ESR, qutebrowser, Geany
 # o directamente:
-sudo apt install thunar
+sudo apt install thunar pcmanfm firefox-esr qutebrowser
 ```
+
+`Win + g` abre Thunar o PCManFM (según `~/.config/deb4me/archivos` y lo instalado) y, si no hay ninguno, ranger. `Win + b` abre Firefox ESR o qutebrowser (según `~/.config/deb4me/navegador` y lo instalado).
 
 ## 9. Siguientes pasos
 

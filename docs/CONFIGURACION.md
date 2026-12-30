@@ -78,7 +78,10 @@ LightDM usa `user-session=deb4me`, que ejecuta `/usr/local/bin/deb4me-session` (
 - En el sistema instalado: `deb4me-config-instalacion` si no existe `~/.config/deb4me/configurado`.
 
 ### `deb4me-config-instalacion`
-Configuración guiada del sistema instalado: idioma/teclado, red/WiFi, copia de STK en `~/STK`, script `~/bin/atajos` + alias `atajos` en `.zshrc`/`.bashrc`, `~/ATAJOS.md`, `~/.config/atajos/custom.md` y elección Thunar/ranger. El paso 6 crea `~/.config/deb4me/configurado`. Se abre sola la primera vez y con `Win+c`.
+Configuración guiada del sistema instalado: idioma/teclado, red/WiFi, copia de STK en `~/STK`, script `~/bin/atajos` + alias `atajos` en `.zshrc`/`.bashrc`, `~/ATAJOS.md`, `~/.config/atajos/custom.md`, elección de gestor de archivos (Thunar, PCManFM o ranger) y navegador (Firefox ESR o qutebrowser). El paso 7 crea `~/.config/deb4me/configurado`. Se abre sola la primera vez y con `Win+c`.
+
+### `deb4me-archivos` y `deb4me-navegador`
+Lanzadores usados por `Win+g` y `Win+b`. Leen la preferencia en `~/.config/deb4me/archivos` (thunar/pcmanfm/ranger) y `~/.config/deb4me/navegador` (firefox-esr/qutebrowser/firefox); si no existe o el programa no está instalado, eligen el primer gestor/navegador disponible (ranger como último recurso para archivos).
 
 ### `stk`
 Wrapper de STK sin parchear. Ofrece «Abrir STK» y un menú «Entorno» (atajos, guías, bienvenida, perfil, replicar). Al no modificar `stk.sh`, las actualizaciones upstream no rompen nada.

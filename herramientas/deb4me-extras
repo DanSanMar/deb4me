@@ -8,15 +8,20 @@ ATAJO_ON="$(printf '\033[1;93m')"
 ATAJO_OFF="$(printf '\033[0m')"
 
 command -v fzf >/dev/null 2>&1 || { printf 'Necesitas fzf\n' >&2; exit 1; }
-[ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1 || { printf 'Necesitas sudo o root\n' >&2; exit 1; }
+if [ "$(id -u)" -ne 0 ] && ! command -v sudo >/dev/null 2>&1; then
+    printf 'Necesitas sudo o root\n' >&2
+    exit 1
+fi
 SUDO="$( [ "$(id -u)" -eq 0 ] && printf '' || printf 'sudo' )"
 
 opciones() {
     cat <<EOF
-1. ${ATAJO_ON}Thunar${ATAJO_OFF} │ Gestor de archivos gráfico ligero (~15 MB) · Win+g lo abre
-2. ${ATAJO_ON}Firefox${ATAJO_OFF} │ Navegador gráfico (solo si lo necesitas)
-3. ${ATAJO_ON}Geany${ATAJO_OFF} │ Editor gráfico ligero (micro ya viene incluido)
-4. ${ATAJO_ON}Salir${ATAJO_OFF} │ No instalar nada
+1. ${ATAJO_ON}Thunar${ATAJO_OFF} │ Gestor de archivos gráfico ligero · Win+g lo abre
+2. ${ATAJO_ON}PCManFM${ATAJO_OFF} │ Gestor de archivos gráfico ligero · Win+g lo abre
+3. ${ATAJO_ON}Firefox ESR${ATAJO_OFF} │ Navegador gráfico · Win+b lo abre
+4. ${ATAJO_ON}qutebrowser${ATAJO_OFF} │ Navegador ligero con atajos tipo Vim · Win+b lo abre
+5. ${ATAJO_ON}Geany${ATAJO_OFF} │ Editor gráfico ligero (micro ya viene incluido)
+6. ${ATAJO_ON}Salir${ATAJO_OFF} │ No instalar nada
 EOF
 }
 
@@ -26,12 +31,24 @@ sel=$(opciones | fzf --ansi --reverse --height='70%' --border=rounded \
 
 case "${sel%%.*}" in
     1) PAQ=thunar ;;
-    2) PAQ=firefox-esr ;;
-    3) PAQ=geany ;;
+    2) PAQ=pcmanfm ;;
+    3) PAQ=firefox-esr ;;
+    4) PAQ=qutebrowser ;;
+    5) PAQ=geany ;;
     *) exit 0 ;;
 esac
 
 printf 'Instalando %s ...\n' "$PAQ"
 # shellcheck disable=SC2086
 $SUDO apt-get update && $SUDO apt-get install -y --no-install-recommends "$PAQ"
-printf '\nListo. Si instalaste Thunar, Win+g abre el gestor gráfico; sin él abre ranger.\n'
+case "$PAQ" in
+    thunar|pcmanfm)
+        printf '\nListo. Win+g abrirá el gestor gráfico (puedes cambiar la preferencia en deb4me-config-instalacion).\n'
+        ;;
+    firefox-esr|qutebrowser)
+        printf '\nListo. Win+b abrirá el navegador (puedes cambiar la preferencia en deb4me-config-instalacion).\n'
+        ;;
+    *)
+        printf '\nListo. Paquete %s instalado.\n' "$PAQ"
+        ;;
+esac

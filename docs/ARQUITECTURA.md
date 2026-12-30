@@ -15,7 +15,7 @@ El proyecto nace de congelar el entorno de trabajo actual (i3 + zsh + micro + ST
 ```
 Deb4me/
 ├── build.sh                # Configura live-build y genera la ISO + SHA256SUMS
-├── VERSION                 # Versión (0.3.2)
+├── VERSION                 # Versión (0.3.3)
 ├── README.md
 ├── config/                 # Overlays de live-build (copiados a build/config/)
 │   ├── package-lists/      # Listas .list.chroot por perfil
@@ -61,7 +61,7 @@ sudo ./build.sh
 ```
 
 Entregables:
-- `../Deb4me-0.3.2-amd64.iso` (BIOS + UEFI híbrida)
+- `../Deb4me-0.3.3-amd64.iso` (BIOS + UEFI híbrida)
 - `SHA256SUMS` al lado de la ISO
 
 ### 3.3 Opciones de `build.sh`
@@ -128,14 +128,15 @@ El script `aplicar-perfil.sh` copia `/etc/skel`, ajusta `i3/config`, `zsh`, `lig
 | `aplicar-perfil.sh` | Aplica un perfil (`minimo`/`estandar`) a un rootfs o el sistema vivo; valida con `i3 -C` y `zsh -n`. |
 | `deb4me-perfil` | Menú fzf para cambiar de perfil en caliente. |
 | `deb4me-session` | Sesión X propia lanzada por LightDM (`deb4me.desktop`): entorno del perfil + i3 + guía/asistente automático. |
-| `deb4me-instalar` | Instalador interactivo al disco: pregunta idioma/teclado, red, perfil, disco, usuario y contraseña; confirmación `YES`. También acepta `--dry-run`/`--ejecutar`, `--usuario`, `--password`, `--perfil`, `--lang`, `--kbd`. |
-| `deb4me-config-instalacion` | Configuración guiada tras instalar: idioma/teclado, red/WiFi, STK, `~/bin/atajos` + alias, y elección Thunar/ranger. Se abre sola la 1ª sesión (`~/.config/deb4me/configurado`) y con `Win+c`. |
-| `deb4me-archivos` | Lanza Thunar si está instalado (opcional), si no ranger (`Win+g`). |
-| `deb4me-extras` | Menú fzf para instalar paquetes opcionales (Thunar, Firefox, Geany) bajo demanda. |
+| `deb4me-instalar` | Instalador interactivo al disco: pregunta idioma/teclado, red, perfil, navegador (Firefox ESR/qutebrowser/ninguno), gestor de archivos (Thunar/PCManFM/ranger), disco, usuario y contraseña; confirmación `YES`. También acepta `--dry-run`/`--ejecutar`, `--usuario`, `--password`, `--perfil`, `--lang`, `--kbd`, `--navegador`, `--archivos`. |
+| `deb4me-config-instalacion` | Configuración guiada tras instalar: idioma/teclado, red/WiFi, STK, `~/bin/atajos` + alias, gestor de archivos (Thunar/PCManFM/ranger) y navegador (Firefox ESR/qutebrowser). Se abre sola la 1ª sesión (`~/.config/deb4me/configurado`) y con `Win+c`. |
+| `deb4me-archivos` | Lanza Thunar, PCManFM o ranger según `~/.config/deb4me/archivos` y lo instalado (`Win+g`). |
+| `deb4me-navegador` | Lanza Firefox ESR, qutebrowser o el navegador disponible según `~/.config/deb4me/navegador` (`Win+b`). |
+| `deb4me-extras` | Menú fzf para instalar paquetes opcionales (Thunar, PCManFM, Firefox ESR, qutebrowser, Geany) bajo demanda. |
 | `deb4me-replicar` | Acceso directo a `replicar.sh` (usado por el wrapper `stk`). |
 | `deb4me-configurar` | Gestor alterno de configuración: **WiFi primero**, reparar/completar paquetes, perfil, guías, STK. Se puede abrir desde terminal; `Win+c` abre la configuración guiada. |
 
-**Paquetes opcionales:** Thunar **no** está en `config/package-lists/`; se instala desde `deb4me-extras` o con `sudo apt install thunar`, sin obligar a reconstruir el ISO ni cargar el perfil Mínimo.
+**Paquetes opcionales:** Thunar, PCManFM, Firefox ESR y qutebrowser **no** están en `config/package-lists/`; se instalan al disco desde `deb4me-instalar`, `deb4me-config-instalacion`, `deb4me-extras` o con `sudo apt install`, sin obligar a reconstruir el ISO ni cargar el perfil Mínimo.
 
 ## 6. Documentación del usuario
 
@@ -189,12 +190,14 @@ sudo deb4me-instalar --dry-run /dev/sdx
 
 # Instalación no interactiva (además pide confirmación YES):
 sudo deb4me-instalar --ejecutar --perfil estandar \
-    --usuario deb4me --password 'clave' --lang es_ES.UTF-8 --kbd es /dev/sdx
+    --usuario deb4me --password 'clave' --lang es_ES.UTF-8 --kbd es \
+    --navegador firefox-esr --archivos ranger /dev/sdx
 ```
 
-En modo asistente pregunta, antes de tocar el disco: idioma y teclado, red/WiFi
-(`nmcli` + fzf), perfil, disco destino (omitiendo el medio de arranque vivo),
-usuario y contraseña. Crea particiones GPT (**BIOS Boot 1 MB + EFI 512 MB +
+En modo asistente pregunta, antes de tocar el disco: idioma y teclado (es/en/fr/de/pt
+u otro locale UTF-8 personalizado), red/WiFi (`nmcli` + fzf), perfil, navegador
+(Firefox ESR, qutebrowser o ninguno), gestor de archivos (Thunar, PCManFM o ranger),
+disco destino (omitiendo el medio de arranque vivo), usuario y contraseña. Crea particiones GPT (**BIOS Boot 1 MB + EFI 512 MB +
 raíz ext4**), ejecuta `debootstrap` trixie, copia **todo**
 `/usr/local/share/deb4me` (incluido `config/package-lists/`, `herramientas/`,
 `docs/` y `stk/`), instala los paquetes base + perfil + GRUB, aplica el perfil,
@@ -214,8 +217,8 @@ NOPASSWD en la sesión viva.
 
 Al entrar por primera vez en el sistema instalado, `deb4me-session` detecta que
 no existe `~/.config/deb4me/configurado` y abre automáticamente
-`deb4me-config-instalacion` en una terminal (idioma/teclado, red, STK, atajos y
-Thunar/ranger).
+`deb4me-config-instalacion` en una terminal (idioma/teclado, red, STK, atajos,
+gestor de archivos Thunar/PCManFM/ranger y navegador Firefox ESR/qutebrowser).
 
 ## 10. Integración con STK
 
@@ -246,11 +249,19 @@ Para verificar una ISO sin arrancarla:
 
 ```sh
 ./tests/validar.sh
-xorriso -indev ../Deb4me-0.3.2-amd64.iso -report_el_torito plain
+xorriso -indev ../Deb4me-0.3.3-amd64.iso -report_el_torito plain
 grep -iE 'samba|smbd|nmbd' build/binary/live/filesystem.packages || echo "Sin Samba"
 ```
 
 ## 12. Historial de versiones
+
+### 0.3.3 — Idioma mejorado, navegador y gestor de archivos opcionales
+
+- **Instalador (`deb4me-instalar`)**: selector de idioma con es/en/fr/de/pt u otro locale UTF-8, normalización de códigos cortos (`es`, `en`), validación de locales y teclado derivado del idioma.
+- **Navegador opcional**: elección entre Firefox ESR, qutebrowser o ninguno (`--navegador`), instalado al disco durante la instalación.
+- **Gestor de archivos opcional**: elección entre Thunar, PCManFM o ranger (`--archivos`), con preferencia guardada en `~/.config/deb4me/archivos`.
+- **Lanzadores**: nuevo `deb4me-navegador` (`Win+b`) y `deb4me-archivos` (`Win+g`) con soporte de Thunar, PCManFM y ranger.
+- **Configuración guiada**: `deb4me-config-instalacion` añade paso de navegador y amplía el gestor de archivos; `deb4me-extras` incorpora PCManFM y qutebrowser.
 
 ### 0.3.2 — Menú claro y home instalado completo
 
