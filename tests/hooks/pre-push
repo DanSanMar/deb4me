@@ -1,0 +1,8 @@
+#!/bin/sh
+# Hook pre-push de Deb4me: revisa todos los commits que se van a subir (incluso
+# secretos añadidos en un commit intermedio y borrados después).
+# Se activa con: tests/instalar-hooks.sh   (configura core.hooksPath = tests/hooks)
+# Para omitirlo de forma puntual y consciente: git push --no-verify
+set -eu
+DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+exec python3 "$DIR/../datos-sensibles.py" --pre-push

@@ -291,5 +291,32 @@ else
     ok 'ISO sin paquetes de Samba'
 fi
 
+# 10. Protección contra contraseñas, tokens y datos personales
+if [ -x "$REPO/tests/datos-sensibles.py" ] \
+   && [ -x "$REPO/tests/instalar-hooks.sh" ] \
+   && [ -x "$REPO/tests/hooks/pre-commit" ] \
+   && [ -x "$REPO/tests/hooks/pre-push" ] \
+   && bash -n "$REPO/tests/instalar-hooks.sh" \
+   && sh -n "$REPO/tests/hooks/pre-commit" \
+   && sh -n "$REPO/tests/hooks/pre-push"; then
+    ok 'scripts y hooks de datos sensibles presentes y con sintaxis válida'
+else fail 'scripts/hooks de datos sensibles ausentes o con error de sintaxis'; fi
+
+if grep -qxF 'tests/.datos-sensibles.local' "$REPO/.gitignore" \
+   && ! git -C "$REPO" ls-files --error-unmatch tests/.datos-sensibles.local >/dev/null 2>&1; then
+    ok 'tests/.datos-sensibles.local está en .gitignore y no versionado'
+else fail 'tests/.datos-sensibles.local debería estar en .gitignore y sin versionar'; fi
+
+if (cd "$REPO" && python3 tests/datos-sensibles.py --self-test >/dev/null 2>&1); then
+    ok 'datos-sensibles.py --self-test (reglas, índice, pre-push y hooks E2E)'
+else fail 'datos-sensibles.py --self-test'; fi
+
+if (cd "$REPO" && python3 tests/datos-sensibles.py >/dev/null 2>"$TMP/ds.err" 1>"$TMP/ds.out"); then
+    ok "repo sin contraseñas, tokens ni datos personales ($(tail -n 1 "$TMP/ds.out"))"
+else
+    cat "$TMP/ds.out"
+    fail 'se encontraron posibles datos sensibles en los archivos del repo'
+fi
+
 echo "=== Fallos: $FALLOS ==="
 [ "$FALLOS" -eq 0 ]

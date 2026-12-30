@@ -15,7 +15,7 @@ El proyecto nace de congelar el entorno de trabajo actual (i3 + zsh + micro + ST
 ```
 Deb4me/
 ├── build.sh                # Configura live-build y genera la ISO + SHA256SUMS
-├── VERSION                 # Versión (0.3.4)
+├── VERSION                 # Versión (0.3.5)
 ├── README.md
 ├── config/                 # Overlays de live-build (copiados a build/config/)
 │   ├── package-lists/      # Listas .list.chroot por perfil
@@ -61,7 +61,7 @@ sudo ./build.sh
 ```
 
 Entregables:
-- `../Deb4me-0.3.4-amd64.iso` (BIOS + UEFI híbrida)
+- `../Deb4me-0.3.5-amd64.iso` (BIOS + UEFI híbrida)
 - `SHA256SUMS` al lado de la ISO
 
 ### 3.3 Opciones de `build.sh`
@@ -252,11 +252,31 @@ Para verificar una ISO sin arrancarla:
 
 ```sh
 ./tests/validar.sh
-xorriso -indev ../Deb4me-0.3.4-amd64.iso -report_el_torito plain
+xorriso -indev ../Deb4me-0.3.5-amd64.iso -report_el_torito plain
 grep -iE 'samba|smbd|nmbd' build/binary/live/filesystem.packages || echo "Sin Samba"
 ```
 
+### Escáner de datos sensibles y hooks de git
+
+`tests/datos-sensibles.py` (Python stdlib, sin dependencias) detecta contraseñas y tokens antes de
+publicarlos en el repositorio, y se ejecuta dentro de `tests/validar.sh` (incluido `--self-test`,
+que prueba reglas, falsos positivos y hooks reales en un repo git temporal aislado):
+
+- **Alta precisión (también en binarios):** bloques de clave privada, tokens de GitHub/AWS/OpenAI/Slack/Google/Stripe, JWT y contraseñas en URLs.
+- **Heurísticas en archivos propios** (excepto `vendor/`): asignaciones literales a `password`/`token`/`api_key`/`secret`… y direcciones de email (se permiten dominios `example.*`).
+- **Datos personales locales:** `/home/<usuario>` y nombre de usuario (`pwd`), `hostname` y `git config user.email`, obtenidos en ejecución para no escribir datos personales en scripts versionados.
+- **Tres modos git:** árbol de trabajo (`validar.sh`), índice (`--staged`, para `pre-commit`) y todos los commits nuevos a subir (`--pre-push`, leyendo stdin del hook para cazar secretos en commits intermedios ya borrados en `HEAD`).
+- **Activación por clon:** `./tests/instalar-hooks.sh` fija `core.hooksPath=tests/hooks` en `.git/config` local (no pisa un `core.hooksPath` ajeno; `--desactivar` lo revierte).
+- **Excepciones sin filtrar datos:** lista local no versionada `tests/.datos-sensibles.local` (en `.gitignore`), variables `DEB4ME_*`, o marcador en línea `datos-sensibles:allow` (solo exime heurísticas, nunca tokens reales). El escáner nunca imprime el valor del secreto en el mensaje de bloqueo.
+
 ## 12. Historial de versiones
+
+### 0.3.5 — Pack de wallpapers con alias `wp` y protección contra datos sensibles
+
+- **Wallpapers incluidos en la ISO**: `perfiles/common/etc/skel/Imágenes/wallpapers/` (6 JPG + `LEEME.txt` y `deb4me-wall.sh`) llega vía `/etc/skel` al home del usuario live y del instalado; `aplicar-perfil.sh` asegura `chown` recursivo de `~/Imágenes`. No se prefija fondo por defecto (`~/.config/wallpaper/actual` no existe hasta elegir).
+- **Alias `wp`**: `alias wp="wallpaper"` en `.zshrc` de skel; integrado también en `atajos` (lanzable y documentado en `ATAJOS.md` sincronizado).
+- **Escáner de datos sensibles**: `tests/datos-sensibles.py` (claves privadas, tokens, contraseñas literales, emails y datos personales del equipo leídos en ejecución). Integrado en `tests/validar.sh` y con auto-pruebas (`--self-test`) unitarias y E2E en git temporal.
+- **Hooks git**: `tests/hooks/pre-commit` y `pre-push` activables con `tests/instalar-hooks.sh` (`core.hooksPath=tests/hooks`). Excepciones locales privadas en `tests/.datos-sensibles.local` (en `.gitignore`).
 
 ### 0.3.4 — Barra de estado configurable (base, i3blocks y polybar)
 

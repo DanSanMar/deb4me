@@ -50,7 +50,8 @@ herramientas/               atajos, bienvenida, deb4me-session, deb4me-config-in
                             deb4me-instalar, stk, replicar, ...
 vendor/stk/                 Copia de STK (sin parchear) para builds reproducibles
 docs/                       GUIA-DE-INICIO, ATAJOS, CONFIGURACION, ARQUITECTURA
-tests/                      validar.sh (comprobaciones sin construir ISO)
+tests/                      validar.sh (comprobaciones sin construir ISO), datos-sensibles.py,
+                            instalar-hooks.sh y hooks/ (pre-commit y pre-push)
 ```
 
 ## Construir la ISO
@@ -70,6 +71,32 @@ Para validar la configuración sin construir la ISO:
 ```sh
 ./tests/validar.sh
 ```
+
+`validar.sh` incluye además un escáner de datos sensibles (`tests/datos-sensibles.py`) que revisa
+que no haya contraseñas literales, claves privadas, tokens, emails ni datos personales del equipo
+en los archivos del repositorio.
+
+Para que además **bloquee** automáticamente los `git commit` y `git push` con datos sensibles:
+
+```sh
+./tests/instalar-hooks.sh            # activa los hooks en este clon (core.hooksPath=tests/hooks)
+./tests/instalar-hooks.sh --estado   # consulta si están activos
+./tests/instalar-hooks.sh --desactivar
+```
+
+- Hay que ejecutarlo una vez en cada `git clone` (git no copia hooks ni config al clonar).
+- Excepciones o términos personales extra (apellidos, familia, clientes…): archivo local
+  `tests/.datos-sensibles.local` (en `.gitignore`, nunca se sube), una entrada por línea;
+  `texto` lo prohíbe y `!texto` ignora las líneas que contengan `texto`. También valen las
+  variables de entorno `DEB4ME_DATOS_SENSIBLES` y `DEB4ME_PERMITIR_DATOS` (separadas por `:`).
+- Los nombres de usuario, hostname y `git config user.email` del equipo se leen en tiempo de
+  ejecución y **no** están escritos en ningún archivo versionado.
+- `pre-push` revisa todos los commits que se van a subir, no solo `HEAD`: un secreto añadido
+  en un commit intermedio y borrado después tampoco llega a GitHub.
+- Las claves privadas y tokens conocidos también se buscan dentro de archivos binarios (p. ej. imágenes).
+- Si un hook bloquea algo que quieres subir a sabiendas: `git commit --no-verify` / `git push --no-verify`.
+- Nota: esto protege el **contenido** de los archivos. El nombre/email de autor de cada commit
+  (cabecera de git) se gestiona con `git config user.name` y `git config user.email`.
 
 ## Aplicar sobre una Debian ya instalada
 

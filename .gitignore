@@ -5,3 +5,6 @@
 # Imágenes ISO y sumas generadas fuera del repositorio
 *.iso
 SHA256SUMS
+
+# Lista local de datos personales prohibidos / excepciones (NUNCA versionar)
+tests/.datos-sensibles.local
