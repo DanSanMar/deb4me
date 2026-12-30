@@ -58,10 +58,10 @@ lanzar_en_terminal() {
 case "$MODO" in
     instalar)
         # En la ISO viva el usuario deb4me tiene sudo NOPASSWD (live-config).
-        lanzar_en_terminal 'sudo /usr/local/bin/deb4me-instalar; rc=$?; printf "\n[deb4me] Instalador terminado (código %s).\n" "$rc"; printf "Pulsa Enter para cerrar..."; read -r _'
+        lanzar_en_terminal 'sudo /usr/local/bin/deb4me-instalar; rc=$?; printf "\n[deb4me] Instalador terminado (código %s).\n" "$rc"; if [ "$rc" -ne 0 ]; then printf "[deb4me] Revisa la etapa, línea y comando del error arriba.\n[deb4me] Registro completo: /var/log/deb4me-instalar.log\n[deb4me] Verlo con: sudo less /var/log/deb4me-instalar.log\n"; fi; printf "Pulsa Enter para cerrar..."; read -r _'
         ;;
     configuracion)
-        lanzar_en_terminal '/usr/local/bin/deb4me-config-instalacion; rc=$?; printf "\n[deb4me] Configuración terminada (código %s).\n" "$rc"; printf "Pulsa Enter para cerrar..."; read -r _'
+        lanzar_en_terminal '/usr/local/bin/deb4me-config-instalacion; rc=$?; printf "\n[deb4me] Configuración terminada (código %s).\n" "$rc"; if [ "$rc" -ne 0 ]; then printf "[deb4me] Registro: %s/.local/state/deb4me/configuracion.log\n" "$HOME"; fi; printf "Pulsa Enter para cerrar..."; read -r _'
         ;;
     bienvenida)
         lanzar_en_terminal 'exec /usr/local/bin/bienvenida --force'

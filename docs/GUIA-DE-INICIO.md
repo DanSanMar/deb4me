@@ -46,6 +46,26 @@ etc.), así que no se ven con un `ls` normal; usa `ls -a`. En el **primer inicio
 del sistema instalado** se abre solo `deb4me-config-instalacion` para terminar
 de ajustar idioma, red, STK, atajos, gestor de archivos y navegador.
 
+### Si algo falla (diagnóstico)
+
+El instalador no se cierra sin explicar el fallo: muestra la **etapa** en curso,
+la **línea**, el **comando** y el **código de salida**, y guarda todo el registro
+(incluido `debootstrap`, `apt` y el chroot) en:
+
+```sh
+sudo less /var/log/deb4me-instalar.log
+```
+
+Si el fallo ocurre dentro del chroot, también se conserva el script que se
+ejecutó en `/var/log/deb4me-instalar.log.chroot.sh`. La variable `DEB4ME_LOG`
+permite elegir otro archivo de registro.
+
+Los configuradores del sistema instalado registran sus avisos y errores en
+`~/.local/state/deb4me/configuracion.log` (asistente inicial) y
+`~/.local/state/deb4me/gestion.log` (`deb4me-configurar`). Al fallar, la
+terminal de `deb4me-session` se queda abierta indicando dónde mirar antes de
+cerrarse.
+
 ## 2. La guía interactiva
 
 Al primer arranque se abre **`bienvenida`**, una guía con fzf que explica los pasos esenciales y permite ejecutarlos. Para volver a abrirla:

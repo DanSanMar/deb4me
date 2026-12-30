@@ -15,7 +15,7 @@ El proyecto nace de congelar el entorno de trabajo actual (i3 + zsh + micro + ST
 ```
 Deb4me/
 ├── build.sh                # Configura live-build y genera la ISO + SHA256SUMS
-├── VERSION                 # Versión (0.3.5)
+├── VERSION                 # Versión (0.3.6)
 ├── README.md
 ├── config/                 # Overlays de live-build (copiados a build/config/)
 │   ├── package-lists/      # Listas .list.chroot por perfil
@@ -61,7 +61,7 @@ sudo ./build.sh
 ```
 
 Entregables:
-- `../Deb4me-0.3.5-amd64.iso` (BIOS + UEFI híbrida)
+- `../Deb4me-0.3.6-amd64.iso` (BIOS + UEFI híbrida)
 - `SHA256SUMS` al lado de la ISO
 
 ### 3.3 Opciones de `build.sh`
@@ -255,7 +255,7 @@ Para verificar una ISO sin arrancarla:
 
 ```sh
 ./tests/validar.sh
-xorriso -indev ../Deb4me-0.3.5-amd64.iso -report_el_torito plain
+xorriso -indev ../Deb4me-0.3.6-amd64.iso -report_el_torito plain
 grep -iE 'samba|smbd|nmbd' build/binary/live/filesystem.packages || echo "Sin Samba"
 ```
 
@@ -273,6 +273,16 @@ que prueba reglas, falsos positivos y hooks reales en un repo git temporal aisla
 - **Excepciones sin filtrar datos:** lista local no versionada `tests/.datos-sensibles.local` (en `.gitignore`), variables `DEB4ME_*`, o marcador en línea `datos-sensibles:allow` (solo exime heurísticas, nunca tokens reales). El escáner nunca imprime el valor del secreto en el mensaje de bloqueo.
 
 ## 12. Historial de versiones
+
+### 0.3.6 — Instalador al disco funcional (fin de salida 1)
+
+- **Particionado**: `deb4me-instalar` detecta las particiones con `lsblk -lnpo NAME,TYPE`. Antes usaba `lsblk -npo`, que en Debian 13 antepone prefijos de árbol (`|-/dev/sda1`, etc.); los nombres resultantes eran inválidos, `mkfs.vfat` fallaba y el script salía con código 1 sin mensaje, sin montar ni instalar nada en el disco.
+- **Errores visibles**: se comprueban explícitamente `sfdisk`, `mkfs.vfat`, `mkfs.ext4` y los `mount` del destino, con mensajes claros en lugar de una salida silenciosa.
+- **Validación**: `tests/validar.sh` comprueba que el instalador usa `lsblk -lnpo` y no la variante con árbol. Instalación completa probada sobre disco de prueba en Debian 13: particionado GPT, debootstrap, paquetes del perfil, usuario, `aplicar-perfil.sh`, `/etc/skel`, preferencias, LightDM, GRUB BIOS+UEFI (con `BOOTX64.EFI`) y cierre con código 0.
+- **Diagnóstico claro**:
+  - `deb4me-instalar` guarda toda la salida en `/var/log/deb4me-instalar.log` (configurable con `DEB4ME_LOG`). Ante un fallo inesperado muestra la etapa, la línea, el comando y el código de salida, y remite al registro. Los pasos están etiquetados (`1/5`…`5/5`) y el script del chroot tiene su propio aviso de línea/comando; si el chroot falla se conserva en `/var/log/deb4me-instalar.log.chroot.sh`.
+  - `aplicar-perfil.sh` informa de su propia línea y comando si aborta dentro del chroot o del sistema.
+  - `deb4me-config-instalacion` y `deb4me-configurar` registran avisos/errores y fallos inesperados en `~/.local/state/deb4me/configuracion.log` y `~/.local/state/deb4me/gestion.log`; `deb4me-session` indica dónde revisar el error antes de cerrar la terminal.
 
 ### 0.3.5 — Pack de wallpapers con alias `wp`, imágenes propias y protección contra datos sensibles
 

@@ -10,7 +10,16 @@
 # DEB4ME_RAIZ=1 fuerza el modo rootfs aunque DEST=/ (lo usa deb4me-instalar
 # dentro del chroot del sistema instalado, donde "/" no es un sistema vivo).
 
-set -euo pipefail
+set -Eeuo pipefail
+
+fallo_perfil() {
+    local rc="$1" linea="$2" comando="$3"
+    trap - ERR
+    printf '[deb4me] ERROR en aplicar-perfil.sh (línea %s, código %s): %s\n' \
+        "$linea" "$rc" "$comando" >&2
+    exit "$rc"
+}
+trap 'fallo_perfil "$?" "$LINENO" "$BASH_COMMAND"' ERR
 
 PERFIL="${1:-}"
 DEST="${2:-/}"

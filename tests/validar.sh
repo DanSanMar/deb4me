@@ -148,9 +148,26 @@ if bash -n "$INST" 2>/dev/null \
    && grep -q 'pcmanfm' "$INST" \
    && grep -q -- '--barra' "$INST" \
    && grep -q 'i3blocks' "$INST" \
-   && grep -q 'DEB4ME_RAIZ=1' "$INST"; then
+   && grep -q 'DEB4ME_RAIZ=1' "$INST" \
+   && grep -q 'lsblk -lnpo NAME,TYPE "\$DISCO"' "$INST" \
+   && ! grep -q 'lsblk -npo NAME,TYPE "\$DISCO"' "$INST"; then
     ok 'deb4me-instalar (asistente, contraseña real, sesión deb4me, home completo, idioma, extras, barra y GRUB BIOS+UEFI)'
 else fail 'deb4me-instalar'; fi
+
+# 3b5b. Diagnóstico: errores claros con etapa/línea/comando y registros persistentes
+if grep -q 'fallo_instalador' "$INST" \
+   && grep -q 'deb4me-instalar\.log' "$INST" \
+   && grep -q 'Comprobaciones previas' "$INST" \
+   && grep -q '\[chroot\] ERROR' "$INST" \
+   && grep -q "trap 'fallo_instalador" "$INST" \
+   && grep -q 'fallo_perfil' "$REPO/herramientas/aplicar-perfil.sh" \
+   && grep -q 'fallo_config' "$WIZ" \
+   && grep -q 'configuracion\.log' "$WIZ" \
+   && grep -q 'fallo_gestor' "$REPO/herramientas/deb4me-configurar" \
+   && grep -q 'gestion\.log' "$REPO/herramientas/deb4me-configurar" \
+   && grep -q 'deb4me-instalar\.log' "$REPO/herramientas/deb4me-session"; then
+    ok 'diagnóstico: errores con etapa/línea/comando y registro persistente en instalador/configuradores'
+else fail 'diagnóstico: faltan trazas o registros de error'; fi
 
 # 3b6. Paquetes necesarios para instalar desde la ISO viva
 FALTAN_PKG=0
@@ -244,8 +261,9 @@ done
 # 5b. El asistente puede marcar la configuración como completada (HOME temporal)
 mkdir -p "$TMP/home"
 if HOME="$TMP/home" "$REPO/herramientas/deb4me-config-instalacion" --marcar >/dev/null 2>&1 \
-   && [ -f "$TMP/home/.config/deb4me/configurado" ]; then
-    ok 'deb4me-config-instalacion --marcar crea ~/.config/deb4me/configurado'
+   && [ -f "$TMP/home/.config/deb4me/configurado" ] \
+   && [ -s "$TMP/home/.local/state/deb4me/configuracion.log" ]; then
+    ok 'deb4me-config-instalacion --marcar crea ~/.config/deb4me/configurado y su registro'
 else fail 'deb4me-config-instalacion --marcar'; fi
 
 # 6. Simulación sobre el host (no escribe nada)

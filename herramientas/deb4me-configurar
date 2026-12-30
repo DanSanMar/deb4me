@@ -3,6 +3,7 @@
 # Empieza por WiFi (sin applet ni ratón) y permite completar/reparar el sistema.
 # Uso: deb4me-configurar [--wifi] [--estado] [--marcar]
 
+set -E
 unset NO_COLOR
 FZF_COLORES="${FZF_COLORES:-border:#ff5555,pointer:#92ff92,header:#5fb2ff,label:#5fb2ff,prompt:#5fb2ff,marker:#92ff92,fg+:-1:bold,bg+:236,hl:-1:underline,hl+:-1:bold:underline}"
 ATAJO_ON="$(printf '\033[1;93m')"
@@ -14,10 +15,30 @@ ERROR_OFF="$(printf '\033[0m')"
 MARCA="$HOME/.config/deb4me/configurado"
 DEB4ME_DIR="/usr/local/share/deb4me"
 SUDO="$( [ "$(id -u)" -eq 0 ] && printf '' || printf 'sudo' )"
+LOG_GESTOR="${XDG_STATE_HOME:-$HOME/.local/state}/deb4me/gestion.log"
+mkdir -p "${LOG_GESTOR%/*}" 2>/dev/null || true
 
-aviso()  { printf '%s[deb4me]%s %s\n' "$TITULO_ON" "$TITULO_OFF" "$*"; }
-error()  { printf '%s[deb4me]%s %s\n' "$ERROR_ON" "$ERROR_OFF" "$*" >&2; }
-pausa()  { printf '\nPulsa Enter para continuar...'; read -r _; }
+registrar() {
+    printf '[%s] %s\n' "$(date '+%F %T')" "$*" >> "$LOG_GESTOR" 2>/dev/null || true
+}
+
+aviso()  { printf '%s[deb4me]%s %s\n' "$TITULO_ON" "$TITULO_OFF" "$*"; registrar "INFO: $*"; }
+error()  { printf '%s[deb4me]%s %s\n' "$ERROR_ON" "$ERROR_OFF" "$*" >&2; registrar "ERROR: $*"; }
+pausa()  { printf '\nPulsa Enter para continuar...'; read -r _ || true; }
+limpiar() { clear 2>/dev/null || true; }
+
+sanear_comando() {
+    printf '%s' "$1" | sed -E 's/(--password[= ]+|password[[:space:]]+)[^[:space:]]+/\1***/g'
+}
+
+fallo_gestor() {
+    local rc="$1" linea="$2" comando="$3"
+    comando="$(sanear_comando "$comando" | tr '\n' ' ' | cut -c1-240)"
+    error "Fallo en línea ${linea} (código ${rc}): ${comando}"
+}
+trap 'fallo_gestor "$?" "$LINENO" "$BASH_COMMAND"' ERR
+
+registrar "Inicio: usuario=$(id -un 2>/dev/null || printf '?') comando=${1:---menu}"
 
 garantizar_red() {
     if ! command -v nmcli >/dev/null 2>&1; then
@@ -25,7 +46,7 @@ garantizar_red() {
         printf 'Para conectarte a WiFi sin applet necesitas el paquete network-manager.\n'
         if [ -f "$DEB4ME_DIR/config/package-lists/deb4me.base.list.chroot" ]; then
             printf 'Pulsa Enter para instalarlo, o Ctrl+C para cancelar: '
-            read -r _
+            read -r _ || return 1
             $SUDO apt-get update && $SUDO apt-get install -y --no-install-recommends network-manager
         else
             error 'No encuentro las listas de paquetes de Deb4me. Usa la opción 2 del menú primero.'
@@ -37,12 +58,12 @@ garantizar_red() {
 }
 
 configurar_wifi() {
-    clear
+    limpiar
     printf '%s=== Configurar WiFi / Red ===%s\n\n' "$TITULO_ON" "$TITULO_OFF"
     garantizar_red || return 1
 
     printf 'Dispositivos de red:\n'
-    nmcli -f DEVICE,TYPE,STATE,CONNECTION dev status
+    nmcli -f DEVICE,TYPE,STATE,CONNECTION dev status 2>/dev/null || true
     printf '\n'
 
     local devices
@@ -88,18 +109,26 @@ configurar_wifi() {
     if printf '%s' "$sel" | grep -q 'abierta'; then
         clave=""
     else
-        read -rs -p 'Contraseña de la red (no se muestra): ' clave
+        read -rs -p 'Contraseña de la red (no se muestra): ' clave || { printf '\n'; return 1; }
         printf '\n'
     fi
 
     if [ -n "$clave" ]; then
-        $SUDO nmcli dev wifi connect "$ssid" password "$clave" ifname "$dev"
+        if ! $SUDO nmcli dev wifi connect "$ssid" password "$clave" ifname "$dev"; then
+            error 'No se pudo conectar a la red (revisa la contraseña).'
+            pausa
+            return 1
+        fi
     else
-        $SUDO nmcli dev wifi connect "$ssid" ifname "$dev"
+        if ! $SUDO nmcli dev wifi connect "$ssid" ifname "$dev"; then
+            error 'No se pudo conectar a la red.'
+            pausa
+            return 1
+        fi
     fi
 
     printf '\nEstado de la conexión:\n'
-    nmcli -f DEVICE,TYPE,STATE,CONNECTION dev status
+    nmcli -f DEVICE,TYPE,STATE,CONNECTION dev status 2>/dev/null || true
     if ping -c 2 -W 2 1.1.1.1 >/dev/null 2>&1 || ping -c 2 -W 2 8.8.8.8 >/dev/null 2>&1; then
         aviso 'Conectividad verificada. Ya tienes red.'
     else
@@ -109,18 +138,22 @@ configurar_wifi() {
 }
 
 completar_instalacion() {
-    clear
+    limpiar
     printf '%s=== Completar / reparar instalación de Deb4me ===%s\n\n' "$TITULO_ON" "$TITULO_OFF"
     [ -d "$DEB4ME_DIR" ] || { error "No existe $DEB4ME_DIR"; pausa; return 1; }
     printf 'Esto instala los paquetes de Deb4me y reaplica toda la configuración:\n'
     printf '  i3, zsh, Starship, micro, ranger, fzf, zoxide, STK, atajos, guías...\n'
     printf 'No formatea ni toca Samba.\n'
     printf '\nPulsa Enter para continuar, o Ctrl+C para cancelar: '
-    read -r _
+    read -r _ || return 1
 
     local repl="$DEB4ME_DIR/herramientas/replicar.sh"
     if [ -f "$repl" ]; then
-        $SUDO bash "$repl" --paquetes
+        if ! $SUDO bash "$repl" --paquetes; then
+            error 'La instalación/reparación falló. Revisa el registro de arriba.'
+            pausa
+            return 1
+        fi
     else
         error "No encuentro $repl"
         pausa
@@ -131,12 +164,15 @@ completar_instalacion() {
 }
 
 estado() {
-    clear
+    limpiar
     printf '%s=== Estado de Deb4me ===%s\n\n' "$TITULO_ON" "$TITULO_OFF"
+    if [ -r /etc/deb4me/profile ]; then
+        . /etc/deb4me/profile || true
+    fi
     printf 'Usuario:        %s (uid %s)\n' "$(id -un)" "$(id -u)"
     printf 'Shell:          %s\n' "${SHELL:-?}"
-    printf 'Perfil:         %s\n' "$(. /etc/deb4me/profile 2>/dev/null; printf '%s' "${DEB4ME_PROFILE:-no aplicado}")"
-    printf 'Terminal:       %s\n' "$(. /etc/deb4me/profile 2>/dev/null; printf '%s' "${TERMINAL:-xterm}")"
+    printf 'Perfil:         %s\n' "${DEB4ME_PROFILE:-no aplicado}"
+    printf 'Terminal:       %s\n' "${TERMINAL:-xterm}"
     printf 'Árbol Deb4me:   %s\n' "$([ -d "$DEB4ME_DIR/stk" ] && echo "OK ($DEB4ME_DIR)" || echo 'FALTA')"
     printf 'Listas pkg:     %s\n' "$([ -d "$DEB4ME_DIR/config/package-lists" ] && echo OK || echo 'FALTA')"
     printf 'Herramientas:   %s\n' "$(for c in atajos bienvenida stk deb4me-guias deb4me-archivos deb4me-navegador deb4me-barra wallpaper; do command -v "$c" >/dev/null && printf '%s ' "$c"; done)"
@@ -164,7 +200,7 @@ EOF
 menu() {
     local sel
     while true; do
-        clear
+        limpiar
         printf '%sDeb4me — Configuración inicial y gestión%s\n' "$TITULO_ON" "$TITULO_OFF"
         sel=$(opciones | fzf --ansi --reverse --height='80%' --border=rounded \
             --margin=1,0,0,0 --prompt='Configurar > ' \

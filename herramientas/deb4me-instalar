@@ -16,8 +16,10 @@
 #                        [--archivos thunar|pcmanfm|ranger] [--barra base|i3blocks]
 #       Instalación no interactiva (además pide YES).
 
-set -euo pipefail
+set -Eeuo pipefail
 
+LOG_INSTALAR="${DEB4ME_LOG:-/var/log/deb4me-instalar.log}"
+ETAPA="inicio"
 DISCO=""
 MODO_WIZARD=0
 EJECUTAR=0
@@ -41,6 +43,44 @@ FZF_COLORES="${FZF_COLORES:-border:#ff5555,pointer:#92ff92,header:#5fb2ff,label:
 
 msg()  { printf '[instalar] %s\n' "$*"; }
 err()  { printf '[instalar] ERROR: %s\n' "$*" >&2; }
+
+iniciar_log() {
+    local dir
+    dir="$(dirname "$LOG_INSTALAR")"
+    if ! { mkdir -p "$dir" && : > "$LOG_INSTALAR"; } 2>/dev/null; then
+        LOG_INSTALAR="${TMPDIR:-/tmp}/deb4me-instalar.log"
+        if ! : > "$LOG_INSTALAR" 2>/dev/null; then
+            printf '[instalar] AVISO: no se pudo crear el registro de depuración.\n' >&2
+            return 0
+        fi
+    fi
+    # Todo lo que se ve en pantalla (incluido debootstrap y chroot) queda
+    # también en el registro para poder revisarlo después de un fallo.
+    exec > >(tee -a "$LOG_INSTALAR") 2>&1
+}
+
+etapa() {
+    ETAPA="$1"
+    msg "==> $1"
+}
+
+sanear_comando() {
+    local c="$1"
+    if [ -n "${PASSWORD:-}" ]; then
+        c="${c//"$PASSWORD"/***}"
+    fi
+    printf '%s' "$c" | sed -E 's/(--password[= ]+|password[[:space:]]+)[^[:space:]]+/\1***/g'
+}
+
+fallo_instalador() {
+    local rc="$1" linea="$2" comando="$3"
+    trap - ERR
+    comando="$(sanear_comando "$comando" | tr '\n' ' ' | cut -c1-240)"
+    err "Fallo inesperado en la etapa «${ETAPA}» (línea ${linea}, código ${rc})."
+    err "Comando que falló: ${comando}"
+    err "Registro completo: ${LOG_INSTALAR}"
+    exit "$rc"
+}
 
 ayuda() {
     cat <<'EOF'
@@ -88,6 +128,10 @@ while [ $# -gt 0 ]; do
 done
 
 [ "$(id -u)" -eq 0 ] || { err 'Necesita root. Usa: sudo deb4me-instalar'; exit 1; }
+iniciar_log
+trap 'fallo_instalador "$?" "$LINENO" "$BASH_COMMAND"' ERR
+msg "Deb4me $(cat /usr/local/share/deb4me/VERSION 2>/dev/null || printf '?') · $(date '+%F %T')"
+msg "Registro de esta ejecución: $LOG_INSTALAR"
 case "$PERFIL" in minimo|estandar) ;; *) err "Perfil inválido: $PERFIL"; exit 2 ;; esac
 case "$NAVEGADOR" in
     ""|firefox-esr|qutebrowser|ninguno) ;;
@@ -367,7 +411,7 @@ elegir_disco() {
             ;;
     esac
     if [ -n "$src" ] && [ -b "$src" ]; then
-        live_disk="$(lsblk -no PKNAME "$src" 2>/dev/null | head -1 || true)"
+        live_disk="$(lsblk -lno PKNAME "$src" 2>/dev/null | head -1 || true)"
         [ -n "$live_disk" ] || live_disk="${src#/dev/}"
     fi
 
@@ -574,6 +618,8 @@ read -r CONFIRMA || true
 
 # ---------- Comprobaciones previas ----------
 
+etapa 'Comprobaciones previas'
+
 for cmd in sfdisk debootstrap mkfs.vfat mkfs.ext4 grub-install blkid lsblk wipefs partprobe; do
     command -v "$cmd" >/dev/null 2>&1 || { err "Falta el comando $cmd"; exit 1; }
 done
@@ -592,20 +638,28 @@ trap limpiar_montajes EXIT
 limpiar_montajes
 
 # ---------- 1. Particionado GPT ----------
+# Nota: lsblk debe usarse con -l/--list al recorrer particiones; sin -l añade
+# prefijos de árbol (|-/dev/sda1, `-/dev/sda2) que rompen mkfs y mount.
 
-msg "Particionando $DISCO (BIOS Boot 1M + EFI 512M + ext4)..."
+etapa "1/5 · Particionado y formateo de $DISCO (BIOS Boot 1M + EFI 512M + ext4)"
 wipefs -a "$DISCO" >/dev/null 2>&1 || true
-sfdisk --wipe always --wipe-partitions always --label gpt "$DISCO" >/dev/null <<'EOF'
+if ! sfdisk --wipe always --wipe-partitions always --label gpt "$DISCO" >/dev/null <<'EOF'
 ,1M,21686148-6449-6E6F-744E-656564454649
 ,512M,C12A7328-F81F-11D2-BA4B-00A0C93EC93B
 ,,L
 EOF
+then
+    err "No se pudo particionar $DISCO"
+    exit 1
+fi
 partprobe "$DISCO" 2>/dev/null || true
 blockdev --rereadpt "$DISCO" 2>/dev/null || true
 
 PARTS=()
 for _ in 1 2 3 4 5 6 7 8 9 10; do
-    mapfile -t PARTS < <(lsblk -npo NAME,TYPE "$DISCO" 2>/dev/null | awk '$2=="part"{print $1}')
+    # -l (--list) es imprescindible: sin él lsblk antepone prefijos de árbol
+    # (|-/dev/sda1) y los nombres de partición quedan inservibles.
+    mapfile -t PARTS < <(lsblk -lnpo NAME,TYPE "$DISCO" 2>/dev/null | awk '$2=="part"{print $1}')
     [ "${#PARTS[@]}" -ge 3 ] && break
     sleep 1
 done
@@ -615,21 +669,25 @@ PART_EFI="${PARTS[1]}"
 PART_ROOT="${PARTS[2]}"
 msg "Particiones: BIOS=$PART_BIOS EFI=$PART_EFI ROOT=$PART_ROOT"
 
-mkfs.vfat -F32 -n DEB4ME_EFI "$PART_EFI" >/dev/null
-mkfs.ext4 -F -L deb4me-root "$PART_ROOT" >/dev/null
+mkfs.vfat -F32 -n DEB4ME_EFI "$PART_EFI" >/dev/null \
+    || { err "No se pudo formatear la partición EFI ($PART_EFI)"; exit 1; }
+mkfs.ext4 -F -L deb4me-root "$PART_ROOT" >/dev/null \
+    || { err "No se pudo formatear la partición raíz ($PART_ROOT)"; exit 1; }
 mkdir -p "$TARGET"
-mount "$PART_ROOT" "$TARGET"
+mount "$PART_ROOT" "$TARGET" \
+    || { err "No se pudo montar la partición raíz ($PART_ROOT)"; exit 1; }
 mkdir -p "$TARGET/boot/efi"
-mount "$PART_EFI" "$TARGET/boot/efi"
+mount "$PART_EFI" "$TARGET/boot/efi" \
+    || { err "No se pudo montar la partición EFI ($PART_EFI)"; exit 1; }
 
 # ---------- 2. Base Debian trixie ----------
 
-msg 'Ejecutando debootstrap (Debian 13 trixie)...'
+etapa '2/5 · Base Debian trixie (debootstrap)'
 debootstrap --arch=amd64 trixie "$TARGET" http://deb.debian.org/debian
 
 # ---------- 3. Árbol Deb4me, /etc/skel, red y fstab ----------
 
-msg 'Copiando árbol Deb4me, configuración y conexiones de red...'
+etapa '3/5 · Copia de Deb4me, red, locale y fstab'
 mkdir -p "$TARGET/usr/local/share"
 cp -a /usr/local/share/deb4me "$TARGET/usr/local/share/"
 # El /etc/skel específico del perfil lo instala aplicar-perfil.sh dentro del
@@ -676,6 +734,8 @@ EOF
 
 # ---------- 4. Paquetes, usuario y GRUB (dentro del chroot) ----------
 
+etapa '4/5 · Paquetes y configuración del sistema (chroot)'
+
 # Solo la lista base + la del perfil elegido
 LISTAS_DIR="$TARGET/usr/local/share/deb4me/config/package-lists"
 [ -d "$LISTAS_DIR" ] && compgen -G "$LISTAS_DIR/*.list.chroot" >/dev/null || {
@@ -707,9 +767,20 @@ mount --bind /dev/pts "$TARGET/dev/pts"
 
 cat > "$TARGET/tmp/deb4me-chroot-install.sh" <<'CHROOT_EOF'
 #!/bin/bash
-set -e
+set -Eeuo pipefail
 export DEBIAN_FRONTEND=noninteractive
 export LC_ALL=C LANG=C
+
+fallo_chroot() {
+    local rc="$1" linea="$2" comando="$3"
+    trap - ERR
+    if [ -n "${PASSWORD:-}" ]; then
+        comando="${comando//"$PASSWORD"/***}"
+    fi
+    printf '[chroot] ERROR en línea %s (código %s): %s\n' "$linea" "$rc" "$comando" >&2
+    exit "$rc"
+}
+trap 'fallo_chroot "$?" "$LINENO" "$BASH_COMMAND"' ERR
 
 PAQUETES=($PAQUETES_STR)
 apt-get update
@@ -837,6 +908,7 @@ update-grub
 CHROOT_EOF
 chmod +x "$TARGET/tmp/deb4me-chroot-install.sh"
 
+CHROOT_SCRIPT="$TARGET/tmp/deb4me-chroot-install.sh"
 msg 'Instalando paquetes y configurando el sistema (chroot)...'
 ESTADO=0
 if PAQUETES_STR="${PAQUETES[*]}" \
@@ -848,13 +920,25 @@ if PAQUETES_STR="${PAQUETES[*]}" \
 else
     ESTADO=$?
 fi
-rm -f "$TARGET/tmp/deb4me-chroot-install.sh"
+if [ "$ESTADO" -ne 0 ] && [ -f "$CHROOT_SCRIPT" ]; then
+    cp -f "$CHROOT_SCRIPT" "${LOG_INSTALAR}.chroot.sh" 2>/dev/null || true
+fi
+rm -f "$CHROOT_SCRIPT"
 
 limpiar_montajes
-[ "$ESTADO" -eq 0 ] || { err "Falló la configuración en chroot (código $ESTADO)"; exit 1; }
+if [ "$ESTADO" -ne 0 ]; then
+    err "Falló la configuración en chroot (código $ESTADO)."
+    err "Registro completo: $LOG_INSTALAR"
+    if [ -f "${LOG_INSTALAR}.chroot.sh" ]; then
+        err "Script del chroot conservado para depurar: ${LOG_INSTALAR}.chroot.sh"
+    fi
+    exit "$ESTADO"
+fi
 
+etapa '5/5 · Cierre'
 printf '\n[instalar] Instalación terminada. Puedes reiniciar y arrancar desde %s.\n' "$DISCO"
 printf '[instalar] Usuario: %s · contraseña definida durante la instalación.\n' "$USUARIO"
 printf '[instalar] En tu home tendrás: ATAJOS.md, GUIA-DE-INICIO.md, STK/, bin/atajos y bin/stk.\n'
 printf '[instalar] El escritorio y la configuración están en archivos ocultos (~/.config; verás con: ls -a).\n'
 printf '[instalar] Al entrar por primera vez se abrirá la configuración guiada de Deb4me.\n'
+printf '[instalar] Registro de la instalación: %s\n' "$LOG_INSTALAR"

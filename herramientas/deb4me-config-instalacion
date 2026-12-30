@@ -7,6 +7,7 @@
 #
 # Uso: deb4me-config-instalacion [--marcar|--estado|--help]
 
+set -E
 unset NO_COLOR
 FZF_COLORES="${FZF_COLORES:-border:#ff5555,pointer:#92ff92,header:#5fb2ff,label:#5fb2ff,prompt:#5fb2ff,marker:#92ff92,fg+:-1:bold,bg+:236,hl:-1:underline,hl+:-1:bold:underline}"
 ATAJO_ON="$(printf '\033[1;93m')"
@@ -23,21 +24,43 @@ ATAJOS_DOC="$DEB4ME_DIR/docs/ATAJOS.md"
 WALLPAPER_SRC="$DEB4ME_DIR/herramientas/wallpaper"
 WALL_DIR="${WALL_DIR:-$HOME/Imágenes/wallpapers}"
 MARCA="${HOME}/.config/deb4me/configurado"
+LOG_CONFIG="${XDG_STATE_HOME:-$HOME/.local/state}/deb4me/configuracion.log"
+mkdir -p "${LOG_CONFIG%/*}" 2>/dev/null || true
 
-aviso() { printf '%s[deb4me]%s %s\n' "$TITULO_ON" "$TITULO_OFF" "$*"; }
-error() { printf '%s[deb4me]%s %s\n' "$ERROR_ON" "$ERROR_OFF" "$*" >&2; }
+registrar() {
+    printf '[%s] %s\n' "$(date '+%F %T')" "$*" >> "$LOG_CONFIG" 2>/dev/null || true
+}
+
+aviso() { printf '%s[deb4me]%s %s\n' "$TITULO_ON" "$TITULO_OFF" "$*"; registrar "INFO: $*"; }
+error() { printf '%s[deb4me]%s %s\n' "$ERROR_ON" "$ERROR_OFF" "$*" >&2; registrar "ERROR: $*"; }
 pausa() { printf '\nPulsa Enter para continuar...'; read -r _ || true; }
 limpiar() { clear 2>/dev/null || true; }
 
+sanear_comando() {
+    printf '%s' "$1" | sed -E 's/(--password[= ]+|password[[:space:]]+)[^[:space:]]+/\1***/g'
+}
+
+fallo_config() {
+    local rc="$1" linea="$2" comando="$3"
+    comando="$(sanear_comando "$comando" | tr '\n' ' ' | cut -c1-240)"
+    error "Fallo en línea ${linea} (código ${rc}): ${comando}"
+}
+trap 'fallo_config "$?" "$LINENO" "$BASH_COMMAND"' ERR
+
 como_root() {
+    local rc=0
     if [ "$(id -u)" -eq 0 ]; then
-        "$@"
+        "$@" || rc=$?
     elif command -v sudo >/dev/null 2>&1; then
-        sudo "$@"
+        sudo "$@" || rc=$?
     else
         error 'Se necesita sudo o root para esta acción.'
         return 1
     fi
+    if [ "$rc" -ne 0 ]; then
+        error "Falló '${1##*/}' (código $rc). Revisa el registro: $LOG_CONFIG"
+    fi
+    return "$rc"
 }
 
 marcar_configurado() {
@@ -676,6 +699,8 @@ EOF
         esac
     done
 }
+
+registrar "Inicio: usuario=$(id -un 2>/dev/null || printf '?') comando=${1:---menu}"
 
 case "${1:-}" in
     --marcar)
