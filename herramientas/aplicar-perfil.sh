@@ -6,6 +6,9 @@
 #   * NO toca lightdm.conf ni sudoers.d (respeta autologin/sudo del host).
 #   * NO toca Samba, particiones, servicios ni /home salvo ~/.config deDeb4me.
 #   * Respalda todo archivo que vaya a sobrescribir en /var/backups/deb4me-<fecha>/.
+#
+# DEB4ME_RAIZ=1 fuerza el modo rootfs aunque DEST=/ (lo usa deb4me-instalar
+# dentro del chroot del sistema instalado, donde "/" no es un sistema vivo).
 
 set -euo pipefail
 
@@ -20,6 +23,7 @@ COMPARTIDO="${PERFILES_DIR}/common"
 ESPECIFICO="${PERFILES_DIR}/${PERFIL}"
 VIVO=0
 [ "$DEST" = "/" ] && VIVO=1
+[ "${DEB4ME_RAIZ:-0}" = "1" ] && VIVO=0
 
 case "$PERFIL" in
     minimo|estandar) ;;

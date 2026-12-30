@@ -143,17 +143,24 @@ if bash -n "$INST" 2>/dev/null \
    && grep -q 'qutebrowser' "$INST" \
    && grep -q 'pcmanfm' "$INST" \
    && grep -q -- '--barra' "$INST" \
-   && grep -q 'i3blocks' "$INST"; then
+   && grep -q 'i3blocks' "$INST" \
+   && grep -q 'DEB4ME_RAIZ=1' "$INST"; then
     ok 'deb4me-instalar (asistente, contraseña real, sesión deb4me, home completo, idioma, extras, barra y GRUB BIOS+UEFI)'
 else fail 'deb4me-instalar'; fi
 
 # 3b6. Paquetes necesarios para instalar desde la ISO viva
 FALTAN_PKG=0
 for p in gpgv grub-common grub2-common grub-efi-amd64-bin grub-pc-bin \
-         wpasupplicant lightdm-gtk-greeter xserver-xorg initramfs-tools; do
+         wpasupplicant lightdm-gtk-greeter xserver-xorg initramfs-tools \
+         fdisk e2fsprogs suckless-tools; do
     grep -qE "^${p}$" "$REPO/config/package-lists/deb4me.base.list.chroot" || {
         fail "falta paquete $p en deb4me.base.list.chroot"; FALTAN_PKG=1; }
 done
+if grep -qE '^(dmenu|xserver-xorg-video-modesetting)$' \
+       "$REPO/config/package-lists/deb4me.base.list.chroot"; then
+    fail 'la lista base incluye paquetes inexistentes en trixie (dmenu/xserver-xorg-video-modesetting)'
+    FALTAN_PKG=1
+fi
 [ "$FALTAN_PKG" -eq 0 ] && ok 'paquetes de instalación (debootstrap/GRUB/WiFi/X11) en la lista base'
 
 # 3c. build.sh y replicar.sh incluyen config/ en /usr/local/share/deb4me

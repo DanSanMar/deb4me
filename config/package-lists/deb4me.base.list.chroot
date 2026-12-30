@@ -20,7 +20,6 @@ wpasupplicant
 xserver-xorg
 lightdm-gtk-greeter
 xserver-xorg-core
-xserver-xorg-video-modesetting
 xserver-xorg-video-fbdev
 xserver-xorg-video-vesa
 xserver-xorg-input-libinput
@@ -33,7 +32,7 @@ xauth
 lightdm
 i3
 i3status
-dmenu
+suckless-tools
 rofi
 i3lock
 xss-lock
@@ -62,6 +61,8 @@ debootstrap
 gpgv
 debian-archive-keyring
 dosfstools
+e2fsprogs
+fdisk
 parted
 initramfs-tools
 

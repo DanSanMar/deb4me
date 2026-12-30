@@ -585,7 +585,11 @@ if ! hay_internet && ! getent hosts deb.debian.org >/dev/null 2>&1; then
 fi
 
 TARGET=/mnt/deb4me-target
-umount -R "$TARGET" 2>/dev/null || true
+limpiar_montajes() {
+    umount -R "$TARGET" 2>/dev/null || true
+}
+trap limpiar_montajes EXIT
+limpiar_montajes
 
 # ---------- 1. Particionado GPT ----------
 
@@ -626,6 +630,7 @@ debootstrap --arch=amd64 trixie "$TARGET" http://deb.debian.org/debian
 # ---------- 3. Árbol Deb4me, /etc/skel, red y fstab ----------
 
 msg 'Copiando árbol Deb4me, configuración y conexiones de red...'
+mkdir -p "$TARGET/usr/local/share"
 cp -a /usr/local/share/deb4me "$TARGET/usr/local/share/"
 # El /etc/skel específico del perfil lo instala aplicar-perfil.sh dentro del
 # chroot; no copiar aquí el skel del perfil vivo (podría ser el equivocado).
@@ -658,8 +663,12 @@ if [ -d /etc/NetworkManager/system-connections ]; then
         -exec chmod 600 {} + 2>/dev/null || true
 fi
 
-UUID_ROOT="$(blkid -s UUID -o value "$PART_ROOT")"
-UUID_EFI="$(blkid -s UUID -o value "$PART_EFI")"
+UUID_ROOT="$(blkid -s UUID -o value "$PART_ROOT" || true)"
+UUID_EFI="$(blkid -s UUID -o value "$PART_EFI" || true)"
+[ -n "$UUID_ROOT" ] && [ -n "$UUID_EFI" ] || {
+    err 'No pude obtener las UUID de las particiones para /etc/fstab'
+    exit 1
+}
 cat > "$TARGET/etc/fstab" <<EOF
 UUID=$UUID_ROOT / ext4 defaults,noatime 0 1
 UUID=$UUID_EFI /boot/efi vfat umask=0077 0 1
@@ -709,7 +718,7 @@ apt-get install -y --no-install-recommends \
     systemd systemd-sysv locales \
     "${PAQUETES[@]}"
 
-# --- Idioma y teclado ---
+# --- Idioma ---
 mkdir -p /etc/default
 printf 'LANG=%s\n' "$LANG_CODE" > /etc/default/locale
 lang_re="$(printf '%s' "$LANG_CODE" | sed 's/\./\\./g')"
@@ -721,15 +730,6 @@ if [ -f /etc/locale.gen ]; then
     fi
 else
     printf '%s UTF-8\n' "$LANG_CODE" > /etc/locale.gen
-fi
-if [ -f /etc/default/keyboard ]; then
-    if grep -q '^XKBLAYOUT=' /etc/default/keyboard; then
-        sed -i "s/^XKBLAYOUT=.*/XKBLAYOUT=\"$KBD\"/" /etc/default/keyboard
-    else
-        printf 'XKBLAYOUT="%s"\n' "$KBD" >> /etc/default/keyboard
-    fi
-else
-    printf 'XKBLAYOUT="%s"\n' "$KBD" > /etc/default/keyboard
 fi
 command -v locale-gen >/dev/null 2>&1 && locale-gen >/dev/null 2>&1 || true
 
@@ -751,9 +751,24 @@ else
 fi
 printf '%s:%s\n' "$USUARIO" "$PASSWORD" | chpasswd
 
-# --- LightDM: autologin y sesión Deb4me (no i3 pelado) ---
-# Se escribe un archivo mínimo y limpio para no depender de los comentarios
-# con espacios del lightdm.conf de Debian.
+# --- Aplicar perfil en modo rootfs (no como sistema vivo) ---
+# Instala /usr/local/bin, /etc/skel, sesión deb4me y los archivos base.
+DEB4ME_RAIZ=1 /bin/bash /usr/local/share/deb4me/herramientas/aplicar-perfil.sh \
+    "$PERFIL" / /usr/local/share/deb4me/perfiles
+
+# --- Teclado elegido (después del perfil para que no lo sobrescriba) ---
+if [ -f /etc/default/keyboard ]; then
+    if grep -q '^XKBLAYOUT=' /etc/default/keyboard; then
+        sed -i "s/^XKBLAYOUT=.*/XKBLAYOUT=\"$KBD\"/" /etc/default/keyboard
+    else
+        printf 'XKBLAYOUT="%s"\n' "$KBD" >> /etc/default/keyboard
+    fi
+else
+    printf 'XKBLAYOUT="%s"\n' "$KBD" > /etc/default/keyboard
+fi
+
+# --- LightDM: autologin y sesión Deb4me (usuario elegido) ---
+# Se escribe después del perfil: el lightdm.conf común usa el usuario fijo deb4me.
 mkdir -p /etc/lightdm
 cat > /etc/lightdm/lightdm.conf <<EOF
 [LightDM]
@@ -767,10 +782,6 @@ EOF
 # --- sudo para el usuario elegido ---
 printf '%s ALL=(ALL) ALL\n' "$USUARIO" > /etc/sudoers.d/deb4me
 chmod 440 /etc/sudoers.d/deb4me
-
-# --- Aplicar perfil (instala /usr/local/bin, /etc/skel, sesión deb4me...) ---
-/bin/bash /usr/local/share/deb4me/herramientas/aplicar-perfil.sh \
-    "$PERFIL" / /usr/local/share/deb4me/perfiles
 
 # --- Copiar TODO /etc/skel al home del usuario y añadir STK editable ---
 HOME_DIR="$(getent passwd "$USUARIO" | cut -d: -f6)"
@@ -839,7 +850,7 @@ else
 fi
 rm -f "$TARGET/tmp/deb4me-chroot-install.sh"
 
-umount -R "$TARGET" 2>/dev/null || true
+limpiar_montajes
 [ "$ESTADO" -eq 0 ] || { err "Falló la configuración en chroot (código $ESTADO)"; exit 1; }
 
 printf '\n[instalar] Instalación terminada. Puedes reiniciar y arrancar desde %s.\n' "$DISCO"
