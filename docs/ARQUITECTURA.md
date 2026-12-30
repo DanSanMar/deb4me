@@ -130,7 +130,8 @@ El script `aplicar-perfil.sh` copia `/etc/skel`, ajusta `i3/config`, `zsh`, `lig
 | `deb4me-session` | Sesión X propia lanzada por LightDM (`deb4me.desktop`): entorno del perfil + i3 + guía/asistente automático. |
 | `deb4me-instalar` | Instalador interactivo al disco: pregunta idioma/teclado, red, perfil, navegador (Firefox ESR/qutebrowser/ninguno), gestor de archivos (Thunar/PCManFM/ranger), barra (base/i3blocks), disco, usuario y contraseña; confirmación `YES`. También acepta `--dry-run`/`--ejecutar`, `--usuario`, `--password`, `--perfil`, `--lang`, `--kbd`, `--navegador`, `--archivos`, `--barra`. |
 | `deb4me-barra` | Selector de barra: base i3bar+i3status, mejora i3blocks o polybar extra; usado como `status_command` y por `exec` de i3, con respaldo automático a i3status. |
-| `deb4me-config-instalacion` | Configuración guiada tras instalar: idioma/teclado, red/WiFi, STK, `~/bin/atajos` + alias, gestor de archivos (Thunar/PCManFM/ranger) y navegador (Firefox ESR/qutebrowser). Se abre sola la 1ª sesión (`~/.config/deb4me/configurado`) y con `Win+c`. |
+| `wallpaper` / `wp` | Gestor de fondo de pantalla con fzf y vista previa: pack incluido `deb4me0_…`/`deb4me1…`, imágenes propias con `--add RUTA`, `--list`, `--set`, `--restore` y modo fill/stretch/center; alias `wp`. También disponible como opción 7 del configurador. |
+| `deb4me-config-instalacion` | Configuración guiada tras instalar: idioma/teclado, red/WiFi, STK, `~/bin/atajos` + alias `atajos`/`wp`, gestor de archivos (Thunar/PCManFM/ranger), navegador (Firefox ESR/qutebrowser) y fondos de pantalla (elegir, añadir imágenes propias y listar). Se abre sola la 1ª sesión (`~/.config/deb4me/configurado`) y con `Win+c`. |
 | `deb4me-archivos` | Lanza Thunar, PCManFM o ranger según `~/.config/deb4me/archivos` y lo instalado (`Win+g`). |
 | `deb4me-navegador` | Lanza Firefox ESR, qutebrowser o el navegador disponible según `~/.config/deb4me/navegador` (`Win+b`). |
 | `deb4me-extras` | Menú fzf para instalar paquetes opcionales (Thunar, PCManFM, Firefox ESR, qutebrowser, Geany, i3blocks, polybar) bajo demanda. |
@@ -208,9 +209,10 @@ genera locale y teclado, crea el usuario con su contraseña y `sudo`, activa
 `autologin` con `user-session=deb4me` (escribiendo un `lightdm.conf` mínimo con
 `autologin-session=deb4me`, sin depender de comentarios) y configura GRUB para
 BIOS y UEFI. El home del usuario instalado se rellena con **todo `/etc/skel`**
-(dotfiles, `ATAJOS.md`), `GUIA-DE-INICIO.md`, `~/bin/atajos`, `~/bin/stk`,
-`~/bin/deb4me-config-instalacion` y la copia editable `~/STK/` (sin `.git`), de
-modo que no parece vacío aunque la configuración sea oculta (`.config`). **No
+(dotfiles, `ATAJOS.md`, `Imágenes/wallpapers/` con el pack numerado), `GUIA-DE-INICIO.md`,
+`~/bin/atajos`, `~/bin/stk`, `~/bin/deb4me-config-instalacion` y la copia editable
+`~/STK/` (sin `.git`), de modo que no parece vacío aunque la configuración sea
+oculta (`.config`). **No
 toca el servidor Samba** porque solo trabaja sobre el disco destino.
 
 La ISO viva incluye las herramientas necesarias para el instalador
@@ -221,7 +223,8 @@ NOPASSWD en la sesión viva.
 Al entrar por primera vez en el sistema instalado, `deb4me-session` detecta que
 no existe `~/.config/deb4me/configurado` y abre automáticamente
 `deb4me-config-instalacion` en una terminal (idioma/teclado, red, STK, atajos,
-gestor de archivos Thunar/PCManFM/ranger y navegador Firefox ESR/qutebrowser).
+gestor de archivos Thunar/PCManFM/ranger, navegador Firefox ESR/qutebrowser y
+fondos de pantalla con galería Deb4me e imágenes propias).
 
 ## 10. Integración con STK
 
@@ -271,10 +274,12 @@ que prueba reglas, falsos positivos y hooks reales en un repo git temporal aisla
 
 ## 12. Historial de versiones
 
-### 0.3.5 — Pack de wallpapers con alias `wp` y protección contra datos sensibles
+### 0.3.5 — Pack de wallpapers con alias `wp`, imágenes propias y protección contra datos sensibles
 
-- **Wallpapers incluidos en la ISO**: `perfiles/common/etc/skel/Imágenes/wallpapers/` (6 JPG + `LEEME.txt` y `deb4me-wall.sh`) llega vía `/etc/skel` al home del usuario live y del instalado; `aplicar-perfil.sh` asegura `chown` recursivo de `~/Imágenes`. No se prefija fondo por defecto (`~/.config/wallpaper/actual` no existe hasta elegir).
-- **Alias `wp`**: `alias wp="wallpaper"` en `.zshrc` de skel; integrado también en `atajos` (lanzable y documentado en `ATAJOS.md` sincronizado).
+- **Pack de wallpapers en la ISO**: `perfiles/common/etc/skel/Imágenes/wallpapers/` (6 JPG + `LEEME.txt` y `deb4me-wall.sh`) llega vía `/etc/skel` al home del usuario live y del instalado; `aplicar-perfil.sh` asegura `chown` recursivo de `~/Imágenes`. Incluye `deb4me0_debian_crimson_fold.jpg` y `deb4me1.jpg`…`deb4me5.jpg`. No se prefija fondo por defecto (`~/.config/wallpaper/actual` no existe hasta elegir).
+- **Alias `wp`**: `alias wp="wallpaper"` en `.zshrc` de skel; integrado también en `atajos` (lanzable y documentado en `ATAJOS.md` sincronizado). El configurador lo asegura además en `.bashrc`. `wp` y `wallpaper` abren el selector fzf con vista previa.
+- **Imágenes propias**: `wallpaper --add ARCHIVO_O_CARPETA` copia las imágenes compatibles a `~/Imágenes/wallpapers` sin sobrescribir (sufijos `_2`, `_3`…), y `--list` muestra la galería; `--mode fill|stretch|center` se guarda y se restaura junto al fondo.
+- **Configurador**: nueva opción 7 «Fondos de pantalla» en `deb4me-config-instalacion` para elegir, añadir imágenes propias, listar y reaplicar el último fondo; actualiza alias y documentación del home.
 - **Escáner de datos sensibles**: `tests/datos-sensibles.py` (claves privadas, tokens, contraseñas literales, emails y datos personales del equipo leídos en ejecución). Integrado en `tests/validar.sh` y con auto-pruebas (`--self-test`) unitarias y E2E en git temporal.
 - **Hooks git**: `tests/hooks/pre-commit` y `pre-push` activables con `tests/instalar-hooks.sh` (`core.hooksPath=tests/hooks`). Excepciones locales privadas en `tests/.datos-sensibles.local` (en `.gitignore`).
 

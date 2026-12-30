@@ -93,7 +93,22 @@ Deb4me no arranca `nm-applet` ni tiene botón de WiFi en la barra: **todo se hac
 4. **Atajos y alias** — asegura `~/bin/atajos`, `~/ATAJOS.md` y `~/.config/atajos/custom.md` (ya vienen preparados) y añade el alias `atajos` en `.zshrc` y `.bashrc`.
 5. **Gestor de archivos** — Thunar o PCManFM (opcionales, los instala si faltan) o ranger (ya incluido).
 6. **Navegador** — Firefox ESR o qutebrowser (opcionales, los instala si faltan).
-7. **Terminar** — crea `~/.config/deb4me/configurado` para no volver a abrirse sola.
+7. **Fondos de pantalla** — elige un fondo del pack Deb4me (o de tus imágenes), añade imágenes propias indicando su ruta y reaplica el último fondo.
+8. **Terminar** — crea `~/.config/deb4me/configurado` para no volver a abrirse sola.
+
+### Fondos de pantalla e imágenes propias
+
+El pack incluido trae `deb4me0_debian_crimson_fold.jpg` y `deb4me1.jpg`…`deb4me5.jpg` en `~/Imágenes/wallpapers`. Desde terminal:
+
+```sh
+wp                              # selector fzf (también `wallpaper`)
+wp --add ~/Descargas/mi_fondo.jpg
+wp --add ~/Descargas/fondos     # copia todas las imágenes compatibles
+wp --list                       # ver la galería disponible
+wp --set mi_fondo.jpg           # aplicar directamente
+```
+
+Al añadir imágenes se copian a `~/Imágenes/wallpapers` sin sobrescribir las existentes y aparecen junto al pack Deb4me en `wp`. La elección y el modo (`fill`/`stretch`/`center`) se guardan y se restauran al iniciar sesión. También puedes gestionarlo desde la opción **7** de `deb4me-config-instalacion` o con `Win+Shift+w`.
 
 También puedes abrirla cuando quieras con `Win + c`, o usar el gestor de configuración alternativo (WiFi primero y reparación):
 

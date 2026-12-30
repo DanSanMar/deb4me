@@ -95,8 +95,12 @@ if bash -n "$WIZ" 2>/dev/null \
    && grep -q 'pcmanfm' "$WIZ" \
    && grep -q 'ranger' "$WIZ" \
    && grep -q 'firefox-esr' "$WIZ" \
-   && grep -q 'qutebrowser' "$WIZ"; then
-    ok 'deb4me-config-instalacion (sin errores de variables/escapes, marcador, alias, archivos y navegador)'
+   && grep -q 'qutebrowser' "$WIZ" \
+   && grep -q 'paso_wallpapers' "$WIZ" \
+   && grep -q 'Fondos de pantalla' "$WIZ" \
+   && grep -q 'asegurar_alias_wp' "$WIZ" \
+   && grep -q -- '--add' "$WIZ"; then
+    ok 'deb4me-config-instalacion (sin errores de variables/escapes, marcador, alias, archivos, navegador y fondos)'
 else fail 'deb4me-config-instalacion'; fi
 
 # 3b4b. Barra: base i3bar+i3status, mejora opcional i3blocks y extra polybar
@@ -193,10 +197,30 @@ else fail 'ATAJOS.md de /etc/skel desactualizado'; fi
 WALL_SKEL="$REPO/perfiles/common/etc/skel/Imágenes/wallpapers"
 N_WALL=$(find "$WALL_SKEL" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' -o -iname '*.svg' \) 2>/dev/null | wc -l)
 if [ -d "$WALL_SKEL" ] && [ "$N_WALL" -gt 0 ] \
+   && compgen -G "$WALL_SKEL/deb4me0_*.jpg" >/dev/null \
+   && compgen -G "$WALL_SKEL/deb4me1*.jpg" >/dev/null \
    && ! grep -rqs '/home/' "$WALL_SKEL" \
    && grep -q '^alias wp="wallpaper"$' "$REPO/perfiles/common/etc/skel/.zshrc"; then
-    ok "pack de wallpapers en /etc/skel ($N_WALL imágenes) y alias wp en .zshrc"
+    ok "pack de wallpapers enumerado en /etc/skel ($N_WALL imágenes) y alias wp en .zshrc"
 else fail 'pack de wallpapers o alias wp en /etc/skel'; fi
+
+# 4d. wallpaper --add: copia imágenes propias, no sobrescribe y --list las muestra
+WALL_BIN="$REPO/herramientas/wallpaper"
+rm -rf "$TMP/home-wall" "$TMP/entrada-wall" "$TMP/entrada-wall2"
+mkdir -p "$TMP/home-wall" "$TMP/entrada-wall" "$TMP/entrada-wall2"
+cp "$REPO/perfiles/common/etc/skel/Imágenes/wallpapers/deb4me1.jpg" "$TMP/entrada-wall/mi fondo.jpg"
+cp "$REPO/perfiles/common/etc/skel/Imágenes/wallpapers/deb4me2.jpg" "$TMP/entrada-wall2/mi fondo.jpg"
+if HOME="$TMP/home-wall" "$WALL_BIN" --help 2>/dev/null | grep -q -- '--add' \
+   && HOME="$TMP/home-wall" "$WALL_BIN" --add "$TMP/entrada-wall/mi fondo.jpg" >/dev/null 2>&1 \
+   && [ -f "$TMP/home-wall/Imágenes/wallpapers/mi fondo.jpg" ] \
+   && HOME="$TMP/home-wall" "$WALL_BIN" --add "$TMP/entrada-wall/mi fondo.jpg" >/dev/null 2>&1 \
+   && [ "$(find "$TMP/home-wall/Imágenes/wallpapers" -maxdepth 1 -type f -name 'mi fondo*' | wc -l)" -eq 1 ] \
+   && HOME="$TMP/home-wall" "$WALL_BIN" --add "$TMP/entrada-wall2" >/dev/null 2>&1 \
+   && [ -f "$TMP/home-wall/Imágenes/wallpapers/mi fondo_2.jpg" ] \
+   && HOME="$TMP/home-wall" "$WALL_BIN" --list 2>/dev/null | grep -q '^mi fondo\.jpg$' \
+   && HOME="$TMP/home-wall" "$WALL_BIN" --list 2>/dev/null | grep -q '^mi fondo_2\.jpg$'; then
+    ok 'wallpaper --add copia imágenes propias sin sobrescribir y --list las muestra'
+else fail 'wallpaper --add / --list'; fi
 
 # 5. Aplicación de perfil en rootfs temporal (sin tocar el host)
 for p in estandar minimo; do

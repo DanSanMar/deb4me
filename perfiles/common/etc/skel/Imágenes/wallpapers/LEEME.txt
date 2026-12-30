@@ -3,13 +3,24 @@ deb4me — Pack de wallpapers + gestor de fondo de pantalla
 
 Uso rápido (sin instalar nada más):
   wallpaper                 # selector fzf con vista previa
+  wp                        # alias de wallpaper en zsh/bash
   wallpaper --set archivo   # aplicar un fondo concreto
   wallpaper --restore       # reaplicar el último fondo elegido
+  wallpaper --list          # ver los fondos disponibles
+
+Añadir imágenes propias:
+  wallpaper --add ~/Imágenes/mi_fondo.jpg
+  wp --add ~/Descargas/fondos
+Las imágenes compatibles (jpg/jpeg/png/webp/svg/bmp/gif) se copian a
+~/Imágenes/wallpapers; si ya existe una con el mismo nombre se conserva
+y la nueva se guarda como nombre_2.ext. Después aparecen junto al pack
+Deb4me en el selector de `wp` (o en deb4me-config-instalacion → 7).
 
 Atajo i3: Win+Shift+w  (o Win+Shift+p → [f]ondo)
 
-Los fondos elegidos se recuerdan en ~/.config/wallpaper/actual y se
-restauran al iniciar sesión.
+Los fondos elegidos y el modo (fill/stretch/center) se recuerdan en
+~/.config/wallpaper/actual y ~/.config/wallpaper/modo, y se restauran
+al iniciar sesión.
 
 Opcional: si instalas feh, xwallpaper, nitrogen o chafa, se usan
 automáticamente; si no, el gestor aplica el fondo directamente sobre X11

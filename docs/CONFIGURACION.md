@@ -19,6 +19,7 @@ Este documento describe los archivos de texto que definen Deb4me y el comportami
 | `perfiles/minimo/etc/skel/.config/` | `/etc/skel/.config/` | `i3/config` |
 | `perfiles/*/etc/deb4me/env` | `/etc/deb4me/profile` | `DEB4ME_PROFILE` y `TERMINAL` |
 | `docs/ATAJOS.md` | `~/ATAJOS.md` y `/usr/local/share/doc/deb4me/ATAJOS.md` | Chuleta y fuente de datos de `atajos` |
+| `perfiles/common/etc/skel/Imágenes/wallpapers/` | `/etc/skel/Imágenes/wallpapers/` y `~/Imágenes/wallpapers/` | Pack numerado de fondos Deb4me (`deb4me0_…`, `deb4me1.jpg`…) y espacio para imágenes propias |
 | `herramientas/*` | `/usr/local/bin/*` y `/etc/skel/bin/{atajos,stk,deb4me-config-instalacion}` | Scripts ejecutables y accesos visibles en el home |
 | `docs/GUIA-DE-INICIO.md` | `/etc/skel/GUIA-DE-INICIO.md` (`~/GUIA-DE-INICIO.md`) | Guía visible en el home del usuario |
 | `vendor/stk/` | `/usr/local/share/deb4me/stk` y `~/STK/` (instalado, sin `.git`) | STK v7.1.x sin parchear; copia editable en el home instalado |
@@ -65,12 +66,13 @@ Gestor interactivo de atajos con fzf. Fuente: `ATAJOS.md` + `~/.config/atajos/cu
 Gestor de fondo de pantalla con fzf y vista previa ANSI (sin dependencias extra):
 
 - Carpeta por defecto: `~/Imágenes/wallpapers` (admite `--dir RUTA` o `WALL_DIR`). Formatos: jpg/jpeg/png/webp/svg/bmp/gif.
-- El pack de fondos está incluido en la ISO en `perfiles/common/etc/skel/Imágenes/wallpapers/`: pasa por `/etc/skel` al home del usuario live (`deb4me`) y al del usuario creado por el instalador, con propietario correcto.
-- `wallpaper` abre el selector; `wallpaper --set ARCHIVO` aplica uno directo; `wallpaper --restore` reaplica el último; `--mode fill|stretch|center` controla el escalado.
-- No hay fondo por defecto prefijado: hasta la primera elección `wallpaper --restore` no hace nada. Al elegir, guarda la ruta en `~/.config/wallpaper/actual` y `i3` la restaura al iniciar sesión (`exec --no-startup-id wallpaper --restore`).
-- Usa `feh`, `xwallpaper` o `nitrogen` si están instalados; si no, aplica el pixmap sobre la raíz X11 mediante `GdkPixbuf + libX11` con `ctypes` (funciona en Debian 13 sin `sudo` ni paquetes adicionales).
+- El pack de fondos está incluido en la ISO en `perfiles/common/etc/skel/Imágenes/wallpapers/`: pasa por `/etc/skel` al home del usuario live (`deb4me`) y al del usuario creado por el instalador, con propietario correcto. Incluye los fondos numerados `deb4me0_debian_crimson_fold.jpg` y `deb4me1.jpg`…`deb4me5.jpg`.
+- `wallpaper` abre el selector con fzf y vista previa; `wp` es su alias en zsh/bash. `wallpaper --set ARCHIVO` aplica uno directo; `wallpaper --restore` reaplica el último; `--list` muestra los fondos disponibles; `--mode fill|stretch|center` (también `WALLPAPER_MODE`) controla el escalado y se guarda junto a la elección.
+- **Imágenes propias**: `wp --add RUTA` acepta un archivo o una carpeta, copia las imágenes compatibles a `~/Imágenes/wallpapers` sin sobrescribir (si repite nombre usa `_2`, `_3`…) y las deja disponibles en el mismo selector `wp`, mezcladas con el pack Deb4me. El paso **7. Fondos de pantalla** de `deb4me-config-instalacion` permite elegir, añadir imágenes propias (indicando ruta), listar y reaplicar el último fondo.
+- No hay fondo por defecto prefijado: hasta la primera elección `wallpaper --restore` no hace nada. Al elegir, guarda la ruta en `~/.config/wallpaper/actual`, el modo en `~/.config/wallpaper/modo` y `i3` lo restaura al iniciar sesión (`exec --no-startup-id wallpaper --restore`).
+- Usa `feh`, `xwallpaper` o `nitrogen` si están instalados (respetando el modo fill/stretch/center); si no, aplica el pixmap sobre la raíz X11 mediante `GdkPixbuf + libX11` con `ctypes` (funciona en Debian 13 sin `sudo` ni paquetes adicionales).
 - Para la vista previa usa `chafa` si existe; si no, genera miniaturas truecolor en terminal con `GdkPixbuf`.
-- Atajos: alias de terminal `wp` (`alias wp="wallpaper"` en `~/.zshrc`), `Win+Shift+w` y `Win+Shift+p` → `[f]ondo`; también aparece como atajo ejecutable `wallpaper` en `atajos`.
+- Atajos: alias de terminal `wp` (`alias wp="wallpaper"` en `~/.zshrc` y en `.bashrc` tras el configurador), `Win+Shift+w` y `Win+Shift+p` → `[f]ondo`; también aparece como atajo ejecutable `wallpaper` en `atajos`.
 
 ### `bienvenida`
 Guía de iniciación con fzf en el primer arranque de la ISO viva; marca `~/.config/bienvenida/visto`. Reabrir con `bienvenida --force`.
@@ -82,7 +84,7 @@ LightDM usa `user-session=deb4me`, que ejecuta `/usr/local/bin/deb4me-session` (
 - En el sistema instalado: `deb4me-config-instalacion` si no existe `~/.config/deb4me/configurado`.
 
 ### `deb4me-config-instalacion`
-Configuración guiada del sistema instalado: idioma/teclado, red/WiFi, copia de STK en `~/STK`, script `~/bin/atajos` + alias `atajos` en `.zshrc`/`.bashrc`, `~/ATAJOS.md`, `~/.config/atajos/custom.md`, elección de gestor de archivos (Thunar, PCManFM o ranger) y navegador (Firefox ESR o qutebrowser). El paso 7 crea `~/.config/deb4me/configurado`. Se abre sola la primera vez y con `Win+c`.
+Configuración guiada del sistema instalado: idioma/teclado, red/WiFi, copia de STK en `~/STK`, script `~/bin/atajos` + alias `atajos` y `wp` en `.zshrc`/`.bashrc`, `~/ATAJOS.md`, `~/.config/atajos/custom.md`, elección de gestor de archivos (Thunar, PCManFM o ranger), navegador (Firefox ESR o qutebrowser) y fondos de pantalla (elegir con el selector, añadir imágenes propias con `wallpaper --add`, listar y reaplicar). El paso 8 crea `~/.config/deb4me/configurado`. Se abre sola la primera vez y con `Win+c`.
 
 ### `deb4me-barra`
 Gestiona la barra de estado: `deb4me-barra set base|i3blocks|polybar`, `show` y los modos internos `status`/`auto` usados por i3. `base` usa i3bar + i3status, `i3blocks` usa i3bar + i3blocks, y `polybar` añade una barra superior complementaria dejando i3bar de respaldo; si el programa o la configuración no están disponibles, vuelve a i3status.

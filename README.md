@@ -22,7 +22,10 @@ híbrida BIOS/UEFI y, a la vez, poder aplicarlo sobre una Debian ya instalada.
   `~/ATAJOS.md`, `~/GUIA-DE-INICIO.md`).
 - **Configuración guiada** (`deb4me-config-instalacion`) en el primer inicio del sistema
   instalado y con `Win + c`: idioma/teclado, red, STK, atajos+alias, gestor de archivos
-  (Thunar, PCManFM o ranger) y navegador (Firefox ESR o qutebrowser).
+  (Thunar, PCManFM o ranger), navegador (Firefox ESR o qutebrowser) y fondos de pantalla.
+- **Fondos de pantalla** con el pack numerado Deb4me (`deb4me0_…`, `deb4me1.jpg`…) y
+  selector `wp`/`wallpaper` con vista previa; permite añadir imágenes propias con
+  `wp --add RUTA` y elegirlas junto al pack.
 - **Guía de iniciación** (`bienvenida`) en el primer arranque de la ISO.
 - **Navegador y gestor gráfico opcionales**: no se incluyen en el ISO; el instalador y la
   configuración guiada permiten instalar Firefox ESR o qutebrowser (`Win + b`) y Thunar o

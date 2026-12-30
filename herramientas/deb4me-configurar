@@ -139,7 +139,7 @@ estado() {
     printf 'Terminal:       %s\n' "$(. /etc/deb4me/profile 2>/dev/null; printf '%s' "${TERMINAL:-xterm}")"
     printf 'Árbol Deb4me:   %s\n' "$([ -d "$DEB4ME_DIR/stk" ] && echo "OK ($DEB4ME_DIR)" || echo 'FALTA')"
     printf 'Listas pkg:     %s\n' "$([ -d "$DEB4ME_DIR/config/package-lists" ] && echo OK || echo 'FALTA')"
-    printf 'Herramientas:   %s\n' "$(for c in atajos bienvenida stk deb4me-guias deb4me-archivos deb4me-navegador deb4me-barra; do command -v "$c" >/dev/null && printf '%s ' "$c"; done)"
+    printf 'Herramientas:   %s\n' "$(for c in atajos bienvenida stk deb4me-guias deb4me-archivos deb4me-navegador deb4me-barra wallpaper; do command -v "$c" >/dev/null && printf '%s ' "$c"; done)"
     printf 'Red:            %s\n' "$(command -v nmcli >/dev/null && nmcli -g GENERAL STATE dev 2>/dev/null | head -1 || echo 'sin nmcli')"
     printf 'WiFi:           %s\n' "$(command -v nmcli >/dev/null && nmcli -f DEVICE,STATE dev | grep wifi | tr '\n' ' ' || echo 'no detectada')"
     printf 'Samba del host: %s (no gestionado por Deb4me)\n' "$(systemctl is-active smbd 2>/dev/null || echo 'no instalado')"

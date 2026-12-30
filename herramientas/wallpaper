@@ -4,19 +4,48 @@
 # directamente sobre la ventana raíz de X11 usando GdkPixbuf + libX11 (sin root).
 #
 # Uso:
-#   wallpaper [--dir RUTA] [--set ARCHIVO|--restore] [--mode fill|stretch|center]
+#   wallpaper [--dir RUTA] [--mode fill|stretch|center]
+#   wallpaper --set ARCHIVO | --restore | --list
+#   wallpaper --add ARCHIVO_O_CARPETA...
 #   wallpaper --preview ARCHIVO     (uso interno desde fzf)
 
 set -euo pipefail
 
 WALL_DIR="${WALL_DIR:-$HOME/Imágenes/wallpapers}"
-MODO="${WALLPAPER_MODE:-fill}"
+MODO="${WALLPAPER_MODE:-}"
+MODO_CLI=0
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/wallpaper"
 ACTUAL="$CONFIG_DIR/actual"
+MODO_FILE="$CONFIG_DIR/modo"
 FZF_COLORES="${FZF_COLORES:-border:#ff5555,pointer:#92ff92,header:#5fb2ff,label:#5fb2ff,prompt:#5fb2ff,marker:#92ff92,fg+:-1:bold,bg+:236,hl:-1:underline,hl+:-1:bold:underline}"
 
 aviso() { printf '\033[1;34m[wallpaper]\033[0m %s\n' "$*"; }
 error() { printf '\033[1;31m[wallpaper]\033[0m %s\n' "$*" >&2; }
+
+modo_valido() {
+    case "${1:-}" in
+        fill|stretch|center) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+soportado() {
+    case "${1,,}" in
+        *.jpg|*.jpeg|*.png|*.webp|*.svg|*.bmp|*.gif) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+expandir_ruta() {
+    local r="${1:-}"
+    r="${r%\"}"; r="${r#\"}"
+    r="${r%\'}"; r="${r#\'}"
+    case "$r" in
+        "~")   printf '%s' "$HOME" ;;
+        "~/"*) printf '%s/%s' "$HOME" "${r#\~/}" ;;
+        *)     printf '%s' "$r" ;;
+    esac
+}
 
 # ---------- Vista previa ANSI con GdkPixbuf (sin chafa) ----------
 
@@ -64,7 +93,7 @@ PY
 # ---------- Aplicar fondo sobre X11 sin dependencias extra ----------
 
 aplicar_x11() {
-    python3 - "$1" "$MODO" <<'PY'
+    python3 - "$1" "${2:-$MODO}" <<'PY'
 import ctypes as C, os, struct, sys
 
 path, mode = sys.argv[1], sys.argv[2]
@@ -136,14 +165,12 @@ else:
         scale = max(tw / sw, th / sh)
     else:  # center: sin escalar
         scale = 1.0
-    scaled = gdk.gdk_pixbuf_scale_simple(src, max(1, round(sw * scale)), max(1, round(th * scale)), 2)
+    scaled = gdk.gdk_pixbuf_scale_simple(src, max(1, round(sw * scale)), max(1, round(sh * scale)), 2)
     fw, fh = gdk.gdk_pixbuf_get_width(scaled), gdk.gdk_pixbuf_get_height(scaled)
     ox, oy = max(0, (fw - tw) // 2), max(0, (fh - th) // 2)
     final = gdk.gdk_pixbuf_new_subpixbuf(scaled, ox, oy, min(tw, fw - ox), min(th, fh - oy))
-    if final == scaled:
-        final = None
-if final is None:
-    final = scaled
+    if not final:
+        final = scaled
 
 stride = gdk.gdk_pixbuf_get_rowstride(final)
 ch = gdk.gdk_pixbuf_get_n_channels(final)
@@ -151,10 +178,10 @@ px = gdk.gdk_pixbuf_get_pixels(final)
 fw, fh = gdk.gdk_pixbuf_get_width(final), gdk.gdk_pixbuf_get_height(final)
 buf = bytearray(tw * th * 4)
 pack = struct.Struct('=I').pack
-for y in range(fh):
+for y in range(min(fh, th)):
     base = y * stride
     out = y * tw * 4
-    for x in range(fw):
+    for x in range(min(fw, tw)):
         i = base + x * ch
         buf[out + x*4:out + x*4 + 4] = pack((px[i] << 16) | (px[i+1] << 8) | px[i+2])
 
@@ -178,91 +205,293 @@ PY
 aplicar() {
     local archivo="$1"
     [ -f "$archivo" ] || { error "No existe: $archivo"; return 1; }
-    case "$archivo" in
-        *.jpg|*.jpeg|*.png|*.webp|*.svg|*.bmp|*.gif) ;;
-        *) error "Formato no soportado: $archivo"; return 1 ;;
-    esac
+    soportado "$archivo" || { error "Formato no soportado: $archivo"; return 1; }
+    if command -v realpath >/dev/null 2>&1; then
+        archivo="$(realpath -- "$archivo" 2>/dev/null || printf '%s' "$archivo")"
+    fi
+
     if command -v feh >/dev/null 2>&1; then
-        feh --bg-fill "$archivo"
+        case "$MODO" in
+            stretch) feh --bg-scale "$archivo" ;;
+            center)  feh --bg-center "$archivo" ;;
+            *)       feh --bg-fill "$archivo" ;;
+        esac
     elif command -v xwallpaper >/dev/null 2>&1; then
-        xwallpaper --zoom "$archivo"
+        case "$MODO" in
+            stretch) xwallpaper --stretch "$archivo" ;;
+            center)  xwallpaper --center "$archivo" ;;
+            *)       xwallpaper --zoom "$archivo" ;;
+        esac
     elif command -v nitrogen >/dev/null 2>&1; then
-        nitrogen --set-auto "$archivo"
+        case "$MODO" in
+            stretch) nitrogen --set-scaled --save "$archivo" ;;
+            center)  nitrogen --set-centered --save "$archivo" ;;
+            *)       nitrogen --set-zoom-fill --save "$archivo" ;;
+        esac
     else
-        aplicar_x11 "$archivo"
+        aplicar_x11 "$archivo" "$MODO"
     fi
     mkdir -p "$CONFIG_DIR"
     printf '%s\n' "$archivo" > "$ACTUAL"
-    aviso "Fondo aplicado: $(basename "$archivo")"
+    printf '%s\n' "$MODO" > "$MODO_FILE"
+    aviso "Fondo aplicado: $(basename "$archivo") ($MODO)"
 }
 
-# ---------- Entrada ----------
+# ---------- Catálogo de fondos (pack Deb4me + imágenes propias) ----------
 
-case "${1:-}" in
-    --preview)
-        [ -n "${2:-}" ] || exit 0
-        if command -v chafa >/dev/null 2>&1; then
-            chafa --size=48x24 "$2"
+listar_pares() {
+    local dir="${WALL_DIR%/}" f rel
+    [ -d "$dir" ] || return 0
+    while IFS= read -r -d '' f; do
+        rel="${f#"$dir"/}"
+        printf '%s\t%s\n' "$rel" "$f"
+    done < <(find "$dir" -type f \( \
+            -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' \
+            -o -iname '*.webp' -o -iname '*.svg' -o -iname '*.bmp' -o -iname '*.gif' \
+        \) -print0 | sort -z)
+}
+
+# ---------- Añadir imágenes propias a la carpeta de fondos ----------
+
+agregar_archivo() {
+    local origen="$1" base destino stem ext n
+    base="$(basename -- "$origen")"
+    destino="$WALL_DIR/$base"
+    mkdir -p "$WALL_DIR"
+    if [ -e "$destino" ]; then
+        if cmp -s -- "$origen" "$destino"; then
+            aviso "Ya estaba en la galería: $base"
+            return 0
+        fi
+        stem="${base%.*}"
+        ext="${base##*.}"
+        n=2
+        while [ -e "$WALL_DIR/${stem}_$n.$ext" ]; do
+            if cmp -s -- "$origen" "$WALL_DIR/${stem}_$n.$ext"; then
+                aviso "Ya estaba en la galería: ${stem}_$n.$ext"
+                return 0
+            fi
+            n=$((n + 1))
+        done
+        destino="$WALL_DIR/${stem}_$n.$ext"
+    fi
+    if cp -- "$origen" "$destino"; then
+        chmod 644 "$destino" 2>/dev/null || true
+        aviso "Añadido a la galería: $(basename -- "$destino")"
+    else
+        error "No se pudo copiar: $origen"
+        return 1
+    fi
+}
+
+agregar_ruta() {
+    local origen="$1" f encontrado=0 fallo=0
+    origen="$(expandir_ruta "$origen")"
+    if [ -f "$origen" ]; then
+        if soportado "$origen"; then
+            agregar_archivo "$origen"
         else
-            preview_ansi "$2" || file -b "$2"
+            error "Formato no soportado: $origen"
+            return 1
         fi
-        exit 0
-        ;;
-    --set)
-        [ -n "${2:-}" ] || { error "Uso: wallpaper --set ARCHIVO"; exit 2; }
-        aplicar "$2"
-        exit 0
-        ;;
-    --restore)
-        if [ -f "$ACTUAL" ]; then
-            aplicar "$(cat "$ACTUAL")" || :
+    elif [ -d "$origen" ]; then
+        while IFS= read -r -d '' f; do
+            encontrado=1
+            agregar_archivo "$f" || fallo=1
+        done < <(find "$origen" -type f \( \
+                -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' \
+                -o -iname '*.webp' -o -iname '*.svg' -o -iname '*.bmp' -o -iname '*.gif' \
+            \) -print0 | sort -z)
+        if [ "$encontrado" -eq 0 ]; then
+            error "No hay imágenes compatibles en: $origen"
+            return 1
         fi
-        exit 0
-        ;;
-    --dir)
-        [ -n "${2:-}" ] || { error "Uso: wallpaper --dir RUTA"; exit 2; }
-        WALL_DIR="$2"; shift 2
-        ;;
-    -h|--help)
-        cat <<EOF
+        return "$fallo"
+    else
+        error "No existe: $origen"
+        return 1
+    fi
+}
+
+# ---------- Selector interactivo ----------
+
+seleccionar() {
+    [ -d "$WALL_DIR" ] || {
+        error "No existe la carpeta: $WALL_DIR"
+        error "Crea imágenes o añade una con: wallpaper --add RUTA"
+        return 1
+    }
+    local pares seleccion ruta n
+    pares="$(listar_pares)"
+    if [ -z "$pares" ]; then
+        error "No hay imágenes en $WALL_DIR"
+        error "Añade una con: wallpaper --add RUTA (archivo o carpeta)"
+        return 1
+    fi
+
+    if command -v fzf >/dev/null 2>&1; then
+        seleccion="$(printf '%s\n' "$pares" | fzf \
+            --ansi \
+            --delimiter=$'\t' \
+            --with-nth=1 \
+            --prompt='fondo > ' \
+            --header='Enter: aplicar · wp --add RUTA para añadir imágenes · Esc: salir' \
+            --layout=reverse \
+            --border=rounded \
+            --color="$FZF_COLORES" \
+            --preview "$0 --preview {2}" \
+            --preview-window 'right:50%:border-left' \
+            --height=80%)" || return 0
+    else
+        printf '%s\n' "$pares" | awk -F'\t' '{ printf "%2d) %s\n", NR, $1 }'
+        printf 'Número de fondo (Enter para cancelar): '
+        read -r n || return 0
+        [ -n "$n" ] || return 0
+        case "$n" in
+            *[!0-9]*) error "Número inválido: $n"; return 1 ;;
+        esac
+        seleccion="$(printf '%s\n' "$pares" | sed -n "${n}p")"
+    fi
+
+    [ -n "$seleccion" ] || return 0
+    ruta="${seleccion#*$'\t'}"
+    aplicar "$ruta"
+}
+
+ayuda() {
+    cat <<EOF
 wallpaper — gestor de fondo de pantalla con fzf (Deb4me)
 
-Uso: wallpaper [--dir RUTA] [--set ARCHIVO | --restore] [--mode fill|stretch|center]
+Uso: wallpaper [--dir RUTA] [--mode fill|stretch|center]
+     wallpaper --set ARCHIVO | --restore | --list
+     wallpaper --add ARCHIVO_O_CARPETA...
 
   --dir RUTA     Carpeta de imágenes (por defecto: $HOME/Imágenes/wallpapers)
+  --mode MODO    fill (por defecto), stretch o center
   --set ARCHIVO  Aplica un archivo concreto sin abrir el selector
   --restore      Vuelve a aplicar el último fondo elegido
-  --mode         fill (por defecto), stretch o center
+  --list         Lista los fondos disponibles (rutas relativas a la carpeta)
+  --add RUTA     Copia una imagen o las imágenes de una carpeta a la galería
+                 del usuario (conserva el nombre; si repite, añade _2, _3...)
 
-Selecciona con fzf; Enter aplica y guarda la elección en $ACTUAL.
-Funciona con feh/xwallpaper/nitrogen o, si no están, con X11 + GdkPixbuf.
-Atajo i3: Win+Shift+w (abre un terminal con el selector).
+Selector: fzf con vista previa; Enter aplica y guarda la elección y el modo
+en $CONFIG_DIR (se restaura al iniciar sesión desde i3).
+También funciona como alias \`wp\` en zsh/bash.
+Añade tus propias imágenes con:
+  wp --add ~/Imágenes/mi_fondo.jpg
+  wp --add ~/Descargas/fondos
+y luego elige con: wp
 EOF
+}
+
+ACCION="seleccionar"
+ARG_SET=""
+PREVIEW=""
+ADD_RUTAS=()
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --preview)
+            [ $# -ge 2 ] || exit 0
+            ACCION="preview"; PREVIEW="$2"; shift 2 ;;
+        --set)
+            [ -n "${2:-}" ] || { error "Uso: wallpaper --set ARCHIVO"; exit 2; }
+            ACCION="set"; ARG_SET="$2"; shift 2 ;;
+        --restore)
+            ACCION="restore"; shift ;;
+        --list)
+            ACCION="list"; shift ;;
+        --add)
+            shift
+            [ $# -gt 0 ] || { error "Uso: wallpaper --add ARCHIVO_O_CARPETA..."; exit 2; }
+            while [ $# -gt 0 ]; do
+                case "$1" in
+                    --*|-*) break ;;
+                    *) ADD_RUTAS+=("$1"); shift ;;
+                esac
+            done
+            if [ "${#ADD_RUTAS[@]}" -eq 0 ]; then
+                error "Uso: wallpaper --add ARCHIVO_O_CARPETA..."
+                exit 2
+            fi
+            ;;
+        --dir)
+            [ -n "${2:-}" ] || { error "Uso: wallpaper --dir RUTA"; exit 2; }
+            WALL_DIR="$(expandir_ruta "$2")"; shift 2 ;;
+        --mode)
+            [ -n "${2:-}" ] || { error "Uso: wallpaper --mode fill|stretch|center"; exit 2; }
+            MODO="$2"; MODO_CLI=1; shift 2 ;;
+        -h|--help)
+            ACCION="help"; shift ;;
+        -*)
+            error "Opción desconocida: $1 (usa -h)"; exit 2 ;;
+        *)
+            error "Argumento inesperado: $1 (usa -h)"; exit 2 ;;
+    esac
+done
+
+WALL_DIR="${WALL_DIR%/}"
+
+if [ "$ACCION" = "help" ]; then
+    ayuda
+    exit 0
+fi
+
+if [ "$ACCION" = "preview" ]; then
+    [ -f "$PREVIEW" ] || exit 0
+    if command -v chafa >/dev/null 2>&1; then
+        chafa --size=48x24 "$PREVIEW"
+    else
+        preview_ansi "$PREVIEW" || file -b "$PREVIEW" 2>/dev/null || true
+    fi
+    exit 0
+fi
+
+if [ "$MODO_CLI" -eq 1 ]; then
+    modo_valido "$MODO" || { error "Modo inválido: $MODO (usa fill, stretch o center)"; exit 2; }
+elif [ -z "$MODO" ]; then
+    if [ -r "$MODO_FILE" ]; then
+        MODO="$(head -n1 "$MODO_FILE" 2>/dev/null | tr -d '[:space:]')"
+    fi
+    modo_valido "$MODO" || MODO='fill'
+fi
+modo_valido "$MODO" || MODO='fill'
+
+if [ "${#ADD_RUTAS[@]}" -gt 0 ]; then
+    fallo=0
+    for origen in "${ADD_RUTAS[@]}"; do
+        agregar_ruta "$origen" || fallo=1
+    done
+    [ "$fallo" -eq 0 ] || exit 1
+    if [ "$ACCION" = "seleccionar" ]; then
+        aviso 'Imágenes disponibles. Ejecuta `wp` (o `wallpaper`) para elegir fondo.'
+        exit 0
+    fi
+fi
+
+case "$ACCION" in
+    list)
+        listar_pares | cut -f1
         exit 0
         ;;
-    -*)
-        error "Opción desconocida: $1 (usa -h)"
-        exit 2
+    set)
+        ARG_SET="$(expandir_ruta "$ARG_SET")"
+        if [ ! -f "$ARG_SET" ] && [ -f "$WALL_DIR/$ARG_SET" ]; then
+            ARG_SET="$WALL_DIR/$ARG_SET"
+        fi
+        aplicar "$ARG_SET"
+        exit 0
+        ;;
+    restore)
+        if [ -f "$ACTUAL" ]; then
+            archivo="$(head -n1 "$ACTUAL" 2>/dev/null || true)"
+            if [ -n "$archivo" ] && [ -f "$archivo" ]; then
+                aplicar "$archivo" || true
+            fi
+        fi
+        exit 0
+        ;;
+    seleccionar)
+        seleccionar
         ;;
 esac
-
-command -v fzf >/dev/null 2>&1 || { error "Falta fzf (sudo apt install fzf)"; exit 1; }
-[ -d "$WALL_DIR" ] || { error "No existe la carpeta: $WALL_DIR"; exit 1; }
-
-SELECCION="$(
-    find "$WALL_DIR" -type f \( \
-        -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' \
-        -o -iname '*.webp' -o -iname '*.svg' -o -iname '*.bmp' -o -iname '*.gif' \
-    \) | sort | fzf \
-        --prompt='fondo > ' \
-        --header='Enter: aplicar  |  Esc: salir' \
-        --layout=reverse \
-        --border=rounded \
-        --color="$FZF_COLORES" \
-        --preview "$0 --preview {}" \
-        --preview-window 'right:50%:border-left' \
-        --height=80%
-)" || exit 0
-
-[ -z "$SELECCION" ] && exit 0
-aplicar "$SELECCION"

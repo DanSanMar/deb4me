@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # deb4me-config-instalacion — Configuración guiada tras instalar Deb4me
 # Pasos: idioma/teclado, red/WiFi, STK, atajos+alias, gestor de archivos
-# (Thunar, PCManFM o ranger) y navegador (Firefox ESR o qutebrowser).
+# (Thunar, PCManFM o ranger), navegador (Firefox ESR o qutebrowser) y
+# fondos de pantalla (galería Deb4me + imágenes propias con `wp`).
 # Al terminar crea ~/.config/deb4me/configurado.
 #
 # Uso: deb4me-config-instalacion [--marcar|--estado|--help]
@@ -19,6 +20,8 @@ DEB4ME_DIR="${DEB4ME_DIR:-/usr/local/share/deb4me}"
 STK_REPO="$DEB4ME_DIR/stk"
 ATAJOS_SRC="$DEB4ME_DIR/herramientas/atajos"
 ATAJOS_DOC="$DEB4ME_DIR/docs/ATAJOS.md"
+WALLPAPER_SRC="$DEB4ME_DIR/herramientas/wallpaper"
+WALL_DIR="${WALL_DIR:-$HOME/Imágenes/wallpapers}"
 MARCA="${HOME}/.config/deb4me/configurado"
 
 aviso() { printf '%s[deb4me]%s %s\n' "$TITULO_ON" "$TITULO_OFF" "$*"; }
@@ -89,6 +92,40 @@ guardar_preferencia() {
         printf '%s\n' "$valor" > "$dir/$clave" 2>/dev/null || true
     else
         rm -f "$dir/$clave" 2>/dev/null || true
+    fi
+}
+
+expandir_ruta() {
+    local r="${1:-}"
+    r="${r%\"}"; r="${r#\"}"
+    r="${r%\'}"; r="${r#\'}"
+    case "$r" in
+        "~")   printf '%s' "$HOME" ;;
+        "~/"*) printf '%s/%s' "$HOME" "${r#\~/}" ;;
+        *)     printf '%s' "$r" ;;
+    esac
+}
+
+asegurar_alias_wp() {
+    local rc linea='alias wp="wallpaper"'
+    for rc in "$HOME/.zshrc" "$HOME/.bashrc"; do
+        [ -f "$rc" ] || touch "$rc" 2>/dev/null || continue
+        if ! grep -q '^alias wp="wallpaper"$' "$rc" 2>/dev/null; then
+            printf '\n%s\n' "$linea" >> "$rc"
+            aviso "Alias 'wp' añadido a ${rc##*/}."
+        fi
+    done
+}
+
+bin_wallpaper() {
+    if [ -x "$HOME/bin/wallpaper" ]; then
+        printf '%s\n' "$HOME/bin/wallpaper"
+    elif command -v wallpaper >/dev/null 2>&1; then
+        command -v wallpaper
+    elif [ -x "$WALLPAPER_SRC" ]; then
+        printf '%s\n' "$WALLPAPER_SRC"
+    else
+        return 1
     fi
 }
 
@@ -385,6 +422,7 @@ paso_atajos() {
             aviso "Alias 'atajos' añadido a ${rc##*/}."
         fi
     done
+    asegurar_alias_wp
 
     if command -v micro >/dev/null 2>&1; then
         aviso 'micro está disponible como editor por defecto.'
@@ -498,6 +536,100 @@ paso_navegador() {
     pausa
 }
 
+# ---------- 7. Fondos de pantalla (pack Deb4me + imágenes propias) ----------
+
+paso_wallpapers() {
+    local bin total actual op origen resp
+    if [ -f "$WALLPAPER_SRC" ]; then
+        mkdir -p "$HOME/bin"
+        if install -m 755 "$WALLPAPER_SRC" "$HOME/bin/wallpaper"; then
+            aviso 'Gestor de fondos instalado en ~/bin/wallpaper.'
+        else
+            error 'No se pudo copiar el gestor de fondos a ~/bin/wallpaper.'
+        fi
+        if [ ! -x /usr/local/bin/wallpaper ]; then
+            como_root install -m 755 "$WALLPAPER_SRC" /usr/local/bin/wallpaper 2>/dev/null || true
+        fi
+    fi
+    asegurar_alias_wp
+    mkdir -p "$WALL_DIR"
+    bin="$(bin_wallpaper || true)"
+    if [ -z "$bin" ]; then
+        error 'No encuentro el comando wallpaper (revisa /usr/local/bin/wallpaper).'
+        pausa
+        return 1
+    fi
+
+    while true; do
+        limpiar
+        printf '%s=== Fondos de pantalla ===%s\n\n' "$TITULO_ON" "$TITULO_OFF"
+        total="$("$bin" --list 2>/dev/null | wc -l | tr -d '[:space:]')"
+        actual='(ninguno elegido)'
+        if [ -f "$HOME/.config/wallpaper/actual" ]; then
+            actual="$(basename -- "$(head -n1 "$HOME/.config/wallpaper/actual" 2>/dev/null || true)")"
+            [ -n "$actual" ] || actual='(ninguno elegido)'
+        fi
+        printf 'Carpeta de fondos: %s (%s imágenes)\n' "$WALL_DIR" "${total:-0}"
+        printf 'Fondo actual:      %s\n\n' "$actual"
+        printf '1) %sElegir un fondo%s · selector wp con vista previa ANSI\n' "$ATAJO_ON" "$ATAJO_OFF"
+        printf '2) %sAñadir imágenes propias%s · copia una imagen o carpeta a tu galería\n' "$ATAJO_ON" "$ATAJO_OFF"
+        printf '3) %sVer fondos disponibles%s · pack Deb4me + tus imágenes\n' "$ATAJO_ON" "$ATAJO_OFF"
+        printf '4) %sAplicar el último fondo%s · reaplica el guardado al iniciar sesión\n' "$ATAJO_ON" "$ATAJO_OFF"
+        printf '5) %sVolver%s\n\n' "$ATAJO_ON" "$ATAJO_OFF"
+        printf 'Elige una opción [1]: '
+        read -r op || true
+        case "${op:-1}" in
+            1)
+                "$bin" || true
+                pausa
+                ;;
+            2)
+                printf 'Ruta de una imagen o carpeta (p. ej. ~/Descargas/fondo.jpg): '
+                read -r origen || true
+                origen="$(expandir_ruta "${origen:-}")"
+                if [ -z "$origen" ]; then
+                    aviso 'Cancelado.'
+                    pausa
+                    continue
+                fi
+                if "$bin" --add "$origen"; then
+                    printf '¿Elegir un fondo de la galería ahora? [S/n]: '
+                    read -r resp || true
+                    case "$resp" in
+                        n|N|no|NO) ;;
+                        *) "$bin" || true ;;
+                    esac
+                fi
+                pausa
+                ;;
+            3)
+                printf '\nFondos en %s:\n' "$WALL_DIR"
+                if [ "${total:-0}" -eq 0 ]; then
+                    printf '  (ninguno)\n'
+                else
+                    "$bin" --list | nl -ba
+                fi
+                pausa
+                ;;
+            4)
+                if [ -f "$HOME/.config/wallpaper/actual" ]; then
+                    "$bin" --restore || true
+                else
+                    aviso 'Todavía no has elegido ningún fondo; usa la opción 1.'
+                fi
+                pausa
+                ;;
+            5|0)
+                return 0
+                ;;
+            *)
+                aviso 'Opción no válida.'
+                pausa
+                ;;
+        esac
+    done
+}
+
 # ---------- Menú principal ----------
 
 menu_principal() {
@@ -513,7 +645,8 @@ menu_principal() {
 4. ${ATAJO_ON}Atajos y alias${ATAJO_OFF} · ~/bin/atajos, ATAJOS.md y custom.md
 5. ${ATAJO_ON}Gestor de archivos${ATAJO_OFF} · Thunar, PCManFM o ranger
 6. ${ATAJO_ON}Navegador${ATAJO_OFF} · Firefox ESR o qutebrowser
-7. ${ATAJO_ON}Terminar y salir${ATAJO_OFF} · marca el sistema como configurado
+7. ${ATAJO_ON}Fondos de pantalla${ATAJO_OFF} · pack Deb4me, imágenes propias y selector wp
+8. ${ATAJO_ON}Terminar y salir${ATAJO_OFF} · marca el sistema como configurado
 EOF
 )"
         if command -v fzf >/dev/null 2>&1; then
@@ -523,7 +656,7 @@ EOF
                 --color="$FZF_COLORES" --no-multi 2>/dev/null)" || return 0
         else
             printf '%s\n\n' "$menu"
-            printf 'Elige una opción [1-7]: '
+            printf 'Elige una opción [1-8]: '
             read -r sel || return 0
         fi
         case "${sel%%.*}" in
@@ -533,7 +666,8 @@ EOF
             4) paso_atajos ;;
             5) paso_gestor_archivos ;;
             6) paso_navegador ;;
-            7)
+            7) paso_wallpapers ;;
+            8)
                 marcar_configurado
                 aviso 'Configuración terminada. Ya tienes un sistema Deb4me funcional.'
                 return 0
