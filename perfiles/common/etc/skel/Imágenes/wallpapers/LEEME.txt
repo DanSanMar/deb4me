@@ -1,0 +1,18 @@
+deb4me — Pack de wallpapers + gestor de fondo de pantalla
+=========================================================
+
+Uso rápido (sin instalar nada más):
+  wallpaper                 # selector fzf con vista previa
+  wallpaper --set archivo   # aplicar un fondo concreto
+  wallpaper --restore       # reaplicar el último fondo elegido
+
+Atajo i3: Win+Shift+w  (o Win+Shift+p → [f]ondo)
+
+Los fondos elegidos se recuerdan en ~/.config/wallpaper/actual y se
+restauran al iniciar sesión.
+
+Opcional: si instalas feh, xwallpaper, nitrogen o chafa, se usan
+automáticamente; si no, el gestor aplica el fondo directamente sobre X11
+mediante GdkPixbuf + libX11 (ya presentes en Debian 13).
+
+El script antiguo deb4me-wall.sh ahora delega en `wallpaper`.

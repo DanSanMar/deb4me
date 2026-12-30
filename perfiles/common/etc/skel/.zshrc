@@ -54,6 +54,7 @@ alias tk="tmux kill-session -t"
 alias ..="cd .."
 alias ...="cd ../.."
 alias reload="source ~/.zshrc"
+alias wp="wallpaper"
 
 # === ENTORNO ===
 export PATH="$HOME/.local/bin:$HOME/bin:$PATH"

@@ -189,6 +189,15 @@ if cmp -s "$REPO/docs/ATAJOS.md" "$REPO/perfiles/common/etc/skel/ATAJOS.md"; the
     ok 'ATAJOS.md de /etc/skel sincronizado con docs/ATAJOS.md'
 else fail 'ATAJOS.md de /etc/skel desactualizado'; fi
 
+# 4c. Pack de wallpapers incluido en /etc/skel y alias wp en .zshrc
+WALL_SKEL="$REPO/perfiles/common/etc/skel/Imágenes/wallpapers"
+N_WALL=$(find "$WALL_SKEL" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' -o -iname '*.svg' \) 2>/dev/null | wc -l)
+if [ -d "$WALL_SKEL" ] && [ "$N_WALL" -gt 0 ] \
+   && ! grep -rqs '/home/' "$WALL_SKEL" \
+   && grep -q '^alias wp="wallpaper"$' "$REPO/perfiles/common/etc/skel/.zshrc"; then
+    ok "pack de wallpapers en /etc/skel ($N_WALL imágenes) y alias wp en .zshrc"
+else fail 'pack de wallpapers o alias wp en /etc/skel'; fi
+
 # 5. Aplicación de perfil en rootfs temporal (sin tocar el host)
 for p in estandar minimo; do
     rm -rf "$TMP/$p"
@@ -200,7 +209,10 @@ for p in estandar minimo; do
        && [ -x "$TMP/$p/usr/local/bin/deb4me-config-instalacion" ] \
        && [ -x "$TMP/$p/etc/skel/bin/atajos" ] \
        && [ -x "$TMP/$p/etc/skel/bin/stk" ] \
-       && [ -f "$TMP/$p/etc/skel/GUIA-DE-INICIO.md" ]; then
+       && [ -f "$TMP/$p/etc/skel/GUIA-DE-INICIO.md" ] \
+       && [ -d "$TMP/$p/etc/skel/Imágenes/wallpapers" ] \
+       && compgen -G "$TMP/$p/etc/skel/Imágenes/wallpapers/*.jpg" >/dev/null \
+       && grep -q '^alias wp="wallpaper"$' "$TMP/$p/etc/skel/.zshrc"; then
         ok "aplicar-perfil.sh $p en rootfs temporal (incluye accesos visibles en home)"
     else fail "aplicar-perfil.sh $p en rootfs temporal"; fi
 done
@@ -252,6 +264,16 @@ else ok 'arranque sin quiet (errores visibles)'; fi
 if "$REPO/herramientas/atajos" --list 2>/dev/null | grep -q 'Win + Enter'; then
     ok 'atajos --list'
 else fail 'atajos --list'; fi
+
+# 8b2. Alias wp en la chuleta ejecuta el selector y apunta su config a .zshrc
+printf '001\t3. Terminal (zsh) y tmux\twp\tAlias de wallpaper\t%s\n' "$REPO/docs/ATAJOS.md" > "$TMP/preview-wp.tsv"
+mkdir -p "$TMP/home-atajos"
+PREV_WP="$(HOME="$TMP/home-atajos" ATAJOS_FILE="$REPO/docs/ATAJOS.md" "$REPO/herramientas/atajos" --preview 001 --data "$TMP/preview-wp.tsv" 2>/dev/null || true)"
+if printf '%s' "$PREV_WP" | grep -q 'i3-sensible-terminal -e wallpaper' \
+   && printf '%s' "$PREV_WP" | grep -q 'Config:.*\.zshrc' \
+   && HOME="$TMP/home-atajos" ATAJOS_FILE="$REPO/docs/ATAJOS.md" "$REPO/herramientas/atajos" --list 2>/dev/null | grep -q 'wp'; then
+    ok 'atajos lista wp y lo asocia al selector de fondos'
+else fail 'atajos no asocia wp al selector de fondos'; fi
 
 # 8b. Opciones de lb config válidas en live-build 13 (sin --username/--hostname)
 if grep -q -- '--username\|--hostname' "$REPO/build.sh" && \

@@ -52,6 +52,7 @@ config_para() {
         *rofi*|*Rofi*) echo "${HOME}/.config/rofi/config.rasi" ;;
         *ranger*|*Ranger*) echo "${HOME}/.config/ranger/rc.conf" ;;
         *micro*|*Micro*) echo "${HOME}/.config/micro/bindings.json" ;;
+        "wp "*)          echo "${HOME}/.zshrc" ;;
         *wallpaper*|*fondo*) echo "${HOME}/.config/wallpaper/actual" ;;
         *STK*|*TUI*|*fzf*) echo "${STK_DIR}/stk.sh" ;;
         *Personalizados*) echo "$CUSTOM_FILE" ;;
@@ -185,6 +186,7 @@ accion_para() {
         launcher\|"Win + d (dmenu)")  printf 'cmd\tdmenu_run' ;;
 
         shell\|"t")                   printf 'cmd\ttmux attach -t main 2>/dev/null || tmux new -s main' ;;
+        shell\|"wp")                  printf 'cmd\ti3-sensible-terminal -e wallpaper' ;;
         shell\|"ta / tn / tl / tk")   printf 'menu\ttmux' ;;
         custom\|"wallpaper")          printf 'cmd\ti3-sensible-terminal -e wallpaper' ;;
     esac

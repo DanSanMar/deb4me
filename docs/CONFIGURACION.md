@@ -65,11 +65,12 @@ Gestor interactivo de atajos con fzf. Fuente: `ATAJOS.md` + `~/.config/atajos/cu
 Gestor de fondo de pantalla con fzf y vista previa ANSI (sin dependencias extra):
 
 - Carpeta por defecto: `~/Imágenes/wallpapers` (admite `--dir RUTA` o `WALL_DIR`). Formatos: jpg/jpeg/png/webp/svg/bmp/gif.
+- El pack de fondos está incluido en la ISO en `perfiles/common/etc/skel/Imágenes/wallpapers/`: pasa por `/etc/skel` al home del usuario live (`deb4me`) y al del usuario creado por el instalador, con propietario correcto.
 - `wallpaper` abre el selector; `wallpaper --set ARCHIVO` aplica uno directo; `wallpaper --restore` reaplica el último; `--mode fill|stretch|center` controla el escalado.
-- Guarda la elección en `~/.config/wallpaper/actual` y `i3` la restaura al iniciar sesión (`exec --no-startup-id wallpaper --restore`).
+- No hay fondo por defecto prefijado: hasta la primera elección `wallpaper --restore` no hace nada. Al elegir, guarda la ruta en `~/.config/wallpaper/actual` y `i3` la restaura al iniciar sesión (`exec --no-startup-id wallpaper --restore`).
 - Usa `feh`, `xwallpaper` o `nitrogen` si están instalados; si no, aplica el pixmap sobre la raíz X11 mediante `GdkPixbuf + libX11` con `ctypes` (funciona en Debian 13 sin `sudo` ni paquetes adicionales).
 - Para la vista previa usa `chafa` si existe; si no, genera miniaturas truecolor en terminal con `GdkPixbuf`.
-- Atajos: `Win+Shift+w` y `Win+Shift+p` → `[f]ondo`; también aparece como atajo ejecutable `wallpaper` en `atajos`.
+- Atajos: alias de terminal `wp` (`alias wp="wallpaper"` en `~/.zshrc`), `Win+Shift+w` y `Win+Shift+p` → `[f]ondo`; también aparece como atajo ejecutable `wallpaper` en `atajos`.
 
 ### `bienvenida`
 Guía de iniciación con fzf en el primer arranque de la ISO viva; marca `~/.config/bienvenida/visto`. Reabrir con `bienvenida --force`.

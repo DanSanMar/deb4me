@@ -113,6 +113,7 @@
 | `↑` / `↓` | Historial (sin duplicados consecutivos, compartido) |
 | `z <texto>` / `zi` | zoxide: saltar a carpetas frecuentes |
 | `reload` | Recargar `~/.zshrc` |
+| `wp` | Alias de `wallpaper`: abre el selector de fondo de pantalla |
 | `t` | Abrir o reenganchar sesión `main` de tmux |
 | `ta` / `tn` / `tl` / `tk` | Adjuntar / crear / listar / matar sesión de tmux |
 | `Ctrl + r` | Historial inverso (interactivo si se activa fzf, ver `CONFIGURACION.md`) |

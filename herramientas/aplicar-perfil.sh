@@ -153,6 +153,11 @@ if [ "$VIVO" -eq 1 ] && command -v getent >/dev/null; then
                 chown "$USUARIO:$(id -gn "$USUARIO")" "$HOME_USER/$f"
             done
 
+            # Carpetas de skel creadas por root (p. ej. Imágenes/wallpapers) deben ser del usuario
+            if [ "$DRY_RUN" -eq 0 ] && [ -d "$HOME_USER/Imágenes" ]; then
+                chown -R "$USUARIO:$(id -gn "$USUARIO")" "$HOME_USER/Imágenes"
+            fi
+
             # Accesos visibles generados por Deb4me (bin/atajos, bin/stk, guía)
             for extra in bin/atajos bin/stk bin/deb4me-config-instalacion GUIA-DE-INICIO.md; do
                 src="$DEST/etc/skel/$extra"
