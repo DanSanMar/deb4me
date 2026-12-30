@@ -4,6 +4,40 @@ Debian 13 «trixie» liviana, x86_64, reproducible y configurable en texto plano
 Nace de congelar un escritorio i3 + zsh + micro + STK + `atajos` en una ISO
 híbrida BIOS/UEFI y, a la vez, poder aplicarlo sobre una Debian ya instalada.
 
+## Idea principal
+
+**Una personalización básica sobre Debian que sea siempre tu sistema personal, tanto en un equipo antiguo de bajos recursos como en uno moderno.** Deb4me no busca imponer un escritorio pesado ni decenas de programas distintos: parte de una Debian 13 limpia, le pone una base sencilla y coherente (i3 + zsh + micro + ranger + tmux + fzf + STK) y la deja lista para que la adaptes a tus manos una vez y la repitas en todos tus equipos.
+
+Se apoya en tres ideas:
+
+### 1. De equipos antiguos a modernos, sin cambiar de sistema
+
+La misma ISO incluye dos perfiles elegibles en el menú de arranque y cambiables después con `deb4me-perfil` (también desde el menú `stk`):
+
+- **`minimo` (equipos antiguos / bajos recursos):** `xterm` en lugar de Alacritty, sonido con ALSA (sin PulseAudio), red gestionada con `nmcli` y **sin OpenGL**. Menos carga y máxima compatibilidad en hardware modesto o antiguo.
+- **`estandar` (uso general / equipos modernos):** terminal `Alacritty`, PulseAudio y NetworkManager, manteniendo una base liviana sin GNOME ni KDE.
+
+En ambos perfiles el gestor de ventanas, los atajos, la terminal (`zsh`), el editor (`micro`) y las herramientas son **los mismos**: lo que cambia es cuánto pide al hardware, no lo que tienes que aprender ni recordar. Puedes arrancar cualquiera en vivo desde un USB (o USB con persistencia) y probarlo sin tocar el disco.
+
+### 2. Atajos y multifunción simple
+
+La idea es hacer mucho con **pocas herramientas conocidas y bien conectadas**, usando el teclado (`Win` como modificador y disposición pensada para teclado en español: `j / k / l / ñ`):
+
+- **Un flujo común con el teclado:** i3 mueve, divide y organiza ventanas (`Win + Enter` terminal, `Win + q` cerrar, `Win + 1…0` escritorios); `zsh` con alias cortos y opciones *shell4me* resuelve la línea de comandos; `micro` edita cualquier texto sin salir de ella; `ranger` (`Win + a`) gestiona archivos con teclas; `tmux` convierte una sola terminal en varias sesiones de trabajo.
+- **Menús `fzf` en lugar de paneles complejos:** la misma interfaz sencilla (buscar + previsualizar) se reutiliza para `atajos`, `wp` (fondos de pantalla), `deb4me-perfil` y `STK`. Lo gráfico opcional se instala solo si lo quieres: navegador (Firefox ESR o qutebrowser) y gestor gráfico de archivos (Thunar o PCManFM, con `ranger` como comodín).
+- **Multifunción de verdad:** `STK` (vía el wrapper `stk`) reúne en menús tanto el entorno Deb4me (atajos, guías, bienvenida, cambio de perfil) como la administración y el mantenimiento del sistema. Y **`atajos` no es solo una chuleta**: sirve a la vez para **buscar** atajos, **ver/editar** el archivo de configuración de cada tecla, **copiarlo**, **ejecutar** directamente las acciones que tengan asignadas y **añadir atajos propios** (`atajos --add "tecla|acción"` o `~/.config/atajos/custom.md`). Para empezar basta con los 12 atajos más usados que encabezan `ATAJOS.md`.
+
+### 3. Pensada para replicar un sistema personal
+
+Tu sistema no depende de ajustes manuales que se olvidan: vive en **archivos de texto versionables** dentro de este repositorio (`perfiles/` para el sistema y el home, `herramientas/` para los scripts y `docs/` para tus chuletas):
+
+- **Tu configuración común en un sitio, los matices del hardware aparte:** lo personal (alias de zsh, atajos de i3, `micro`, fondos, scripts en `~/bin`) va en `perfiles/common/`; solo lo que cambia según el equipo va en `perfiles/minimo/` o `perfiles/estandar/`. Ajustas en `common` y todos los perfiles heredan tu personalización.
+- **Tres formas de llevarlo a un equipo:**
+  1. **USB en vivo o con persistencia:** arrancas el PC, pruebas *Estándar* o *Mínimo* y decides sin instalar.
+  2. **Instalación limpia en disco:** `deb4me-instalar` pregunta lo justo (idioma, teclado, red, perfil, disco, usuario y contraseña) y deja el home montado con tus atajos, `STK`, `bin/` y guías.
+  3. **Replicar sobre una Debian 13 ya instalada:** `replicar.sh` (en el sistema instalado, `deb4me-replicar`) aplica el perfil **sin formatear ni tocar particiones, Samba ni el shell del usuario**, con simulación `--dry-run` previa y copia de seguridad automática de lo que sobrescribe en `/var/backups/deb4me-<fecha>/`.
+- **Tuyo y seguro de subir a tu repo:** al ser texto plano en git, puedes mantener tu propia rama o fork con tus alias, atajos y scripts. Para evitar publicar por descuido contraseñas o datos personales al hacer `push`, incluye un escáner y hooks de git que lo bloquean antes de salir (ver más abajo).
+
 ## Principios
 
 - **Base Debian estable**, sin derivados, sin GNOME/KDE, sin Wayland, sin dconf.
@@ -103,9 +137,17 @@ Para que además **bloquee** automáticamente los `git commit` y `git push` con 
 
 ## Aplicar sobre una Debian ya instalada
 
+Para replicar este sistema personal sobre otra Debian 13 existente sin formatear ni tocar particiones:
+
 ```sh
+# 1. Simulación primero (no escribe nada)
+sudo ./herramientas/replicar.sh --perfil estandar --usuario tu_usuario --dry-run
+
+# 2. Aplicar (respalda antes lo que sobrescribe en /var/backups/deb4me-<fecha>/)
 sudo ./herramientas/replicar.sh --perfil estandar --usuario tu_usuario
 ```
+
+En un sistema donde Deb4me ya está instalado, el mismo script está disponible como `deb4me-replicar`. Para equipos antiguos usa `--perfil minimo` (o `deb4me-perfil` desde la sesión para cambiar entre ambos).
 
 ## Documentación
 
