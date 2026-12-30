@@ -139,7 +139,7 @@ estado() {
     printf 'Terminal:       %s\n' "$(. /etc/deb4me/profile 2>/dev/null; printf '%s' "${TERMINAL:-xterm}")"
     printf 'Árbol Deb4me:   %s\n' "$([ -d "$DEB4ME_DIR/stk" ] && echo "OK ($DEB4ME_DIR)" || echo 'FALTA')"
     printf 'Listas pkg:     %s\n' "$([ -d "$DEB4ME_DIR/config/package-lists" ] && echo OK || echo 'FALTA')"
-    printf 'Herramientas:   %s\n' "$(for c in atajos bienvenida stk deb4me-guias deb4me-archivos deb4me-navegador; do command -v "$c" >/dev/null && printf '%s ' "$c"; done)"
+    printf 'Herramientas:   %s\n' "$(for c in atajos bienvenida stk deb4me-guias deb4me-archivos deb4me-navegador deb4me-barra; do command -v "$c" >/dev/null && printf '%s ' "$c"; done)"
     printf 'Red:            %s\n' "$(command -v nmcli >/dev/null && nmcli -g GENERAL STATE dev 2>/dev/null | head -1 || echo 'sin nmcli')"
     printf 'WiFi:           %s\n' "$(command -v nmcli >/dev/null && nmcli -f DEVICE,STATE dev | grep wifi | tr '\n' ' ' || echo 'no detectada')"
     printf 'Samba del host: %s (no gestionado por Deb4me)\n' "$(systemctl is-active smbd 2>/dev/null || echo 'no instalado')"
@@ -154,7 +154,7 @@ opciones() {
 4. ${ATAJO_ON}Abrir gestor de atajos${ATAJO_OFF} · atajos
 5. ${ATAJO_ON}Guía de inicio${ATAJO_OFF} · bienvenida --force
 6. ${ATAJO_ON}Abrir STK${ATAJO_OFF} · gestor general del sistema
-7. ${ATAJO_ON}Extras opcionales${ATAJO_OFF} · Thunar/PCManFM, Firefox ESR/qutebrowser, Geany
+7. ${ATAJO_ON}Extras opcionales${ATAJO_OFF} · Thunar/PCManFM, Firefox ESR/qutebrowser, i3blocks/polybar, Geany
 8. ${ATAJO_ON}Ver estado del sistema${ATAJO_OFF} · red, perfil, herramientas
 9. ${ATAJO_ON}No volver a mostrar al entrar${ATAJO_OFF} · marca configuración inicial
 0. ${ATAJO_ON}Salir${ATAJO_OFF}

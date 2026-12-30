@@ -7,7 +7,10 @@ Este documento describe los archivos de texto que definen Deb4me y el comportami
 | Ubicación en el repositorio | Destino en el sistema | Contenido |
 |---|---|---|
 | `perfiles/common/etc/skel/` | `/etc/skel/` y `~/` | `.zshrc`, `.zprofile`, `.profile`, `.xsession`, `ATAJOS.md`, `.config/*` |
-| `perfiles/common/etc/i3status.conf` | `/etc/i3status.conf` | Barra de estado |
+| `perfiles/common/etc/i3status.conf` | `/etc/i3status.conf` | Barra base i3bar + i3status |
+| `perfiles/common/etc/skel/.config/i3blocks/config` | `~/.config/i3blocks/config` | Módulos de la barra mejorada i3blocks |
+| `perfiles/common/etc/skel/.config/polybar/config.ini` | `~/.config/polybar/config.ini` | Barra superior opcional polybar |
+| `perfiles/common/etc/skel/.config/deb4me/barra` | `~/.config/deb4me/barra` | Preferencia de barra: base/i3blocks/polybar |
 | `perfiles/common/etc/default/keyboard` | `/etc/default/keyboard` | Teclado `es`, modelo `pc105` |
 | `perfiles/common/etc/lightdm/lightdm.conf` | `/etc/lightdm/lightdm.conf` | Autologin `deb4me`, sesión `deb4me` (solo ISO/rootfs) |
 | `perfiles/common/usr/share/xsessions/deb4me.desktop` | `/usr/share/xsessions/deb4me.desktop` | Sesión LightDM `deb4me` → `deb4me-session` |
@@ -36,7 +39,7 @@ Ambos perfiles están presentes en el ISO: la elección en el arranque (`deb4me.
 - `Mod4` = tecla Windows. Teclado español: la tecla de la derecha es `ñ`.
 - Patrón de movimiento girado: `j` = izquierda, `k` = abajo, `l` = arriba, `ñ` = derecha (no Vim).
 - Espacios de trabajo: `1: Base`, `2`, `3`, `4`, `5: Inco`, `6`…`10`.
-- Barra: `/etc/i3status.conf` (i3 4.24, sin `gaps`).
+- Barra: `/etc/i3status.conf` (i3 4.24, sin `gaps`); `i3bar` usa `deb4me-barra status`, que elige i3status o i3blocks según `~/.config/deb4me/barra` y cae a i3status si falta algo. Con `polybar`, `deb4me-barra auto` lanza la barra superior complementaria.
 - `Win+Shift+p` añade a la vista de sistema: `[a] atajos`, `[g] guías`, `[w] bienvenida`, `[f]ondo`, `[n] nmtui` y STK; `Win+Shift+w` abre directamente el gestor de fondos.
 - No se lanzan `nm-applet` ni `dex` al inicio.
 
@@ -79,6 +82,9 @@ LightDM usa `user-session=deb4me`, que ejecuta `/usr/local/bin/deb4me-session` (
 
 ### `deb4me-config-instalacion`
 Configuración guiada del sistema instalado: idioma/teclado, red/WiFi, copia de STK en `~/STK`, script `~/bin/atajos` + alias `atajos` en `.zshrc`/`.bashrc`, `~/ATAJOS.md`, `~/.config/atajos/custom.md`, elección de gestor de archivos (Thunar, PCManFM o ranger) y navegador (Firefox ESR o qutebrowser). El paso 7 crea `~/.config/deb4me/configurado`. Se abre sola la primera vez y con `Win+c`.
+
+### `deb4me-barra`
+Gestiona la barra de estado: `deb4me-barra set base|i3blocks|polybar`, `show` y los modos internos `status`/`auto` usados por i3. `base` usa i3bar + i3status, `i3blocks` usa i3bar + i3blocks, y `polybar` añade una barra superior complementaria dejando i3bar de respaldo; si el programa o la configuración no están disponibles, vuelve a i3status.
 
 ### `deb4me-archivos` y `deb4me-navegador`
 Lanzadores usados por `Win+g` y `Win+b`. Leen la preferencia en `~/.config/deb4me/archivos` (thunar/pcmanfm/ranger) y `~/.config/deb4me/navegador` (firefox-esr/qutebrowser/firefox); si no existe o el programa no está instalado, eligen el primer gestor/navegador disponible (ranger como último recurso para archivos).

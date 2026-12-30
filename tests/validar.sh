@@ -99,6 +99,27 @@ if bash -n "$WIZ" 2>/dev/null \
     ok 'deb4me-config-instalacion (sin errores de variables/escapes, marcador, alias, archivos y navegador)'
 else fail 'deb4me-config-instalacion'; fi
 
+# 3b4b. Barra: base i3bar+i3status, mejora opcional i3blocks y extra polybar
+BARRA_OK=1
+for p in estandar minimo; do
+    cfg="$REPO/perfiles/$p/etc/skel/.config/i3/config"
+    grep -q 'status_command deb4me-barra status' "$cfg" || BARRA_OK=0
+    grep -q 'exec --no-startup-id deb4me-barra auto' "$cfg" || BARRA_OK=0
+done
+[ -f "$REPO/perfiles/common/etc/skel/.config/i3blocks/config" ] || BARRA_OK=0
+[ -f "$REPO/perfiles/common/etc/skel/.config/polybar/config.ini" ] || BARRA_OK=0
+[ -f "$REPO/perfiles/common/etc/skel/.config/deb4me/barra" ] || BARRA_OK=0
+[ -x "$REPO/herramientas/deb4me-barra" ] || BARRA_OK=0
+grep -q 'i3blocks' "$REPO/herramientas/deb4me-extras" || BARRA_OK=0
+grep -q 'polybar' "$REPO/herramientas/deb4me-extras" || BARRA_OK=0
+mkdir -p "$TMP/home-barra"
+if [ "$BARRA_OK" -eq 1 ] \
+   && HOME="$TMP/home-barra" "$REPO/herramientas/deb4me-barra" set i3blocks >/dev/null 2>&1 \
+   && [ "$(head -n1 "$TMP/home-barra/.config/deb4me/barra")" = 'i3blocks' ] \
+   && HOME="$TMP/home-barra" "$REPO/herramientas/deb4me-barra" show 2>/dev/null | grep -q '^i3blocks$'; then
+    ok 'barra (i3bar+i3status base, i3blocks opcional en i3 e instalador, polybar en extras y pref)'
+else fail 'barra'; fi
+
 # 3b5. Instalador interactivo (usuario/contraseña, sesión deb4me, GRUB BIOS+UEFI)
 INST="$REPO/herramientas/deb4me-instalar"
 if bash -n "$INST" 2>/dev/null \
@@ -120,8 +141,10 @@ if bash -n "$INST" 2>/dev/null \
    && grep -q -- '--archivos' "$INST" \
    && grep -q 'firefox-esr' "$INST" \
    && grep -q 'qutebrowser' "$INST" \
-   && grep -q 'pcmanfm' "$INST"; then
-    ok 'deb4me-instalar (asistente, contraseña real, sesión deb4me, home completo, idioma, extras y GRUB BIOS+UEFI)'
+   && grep -q 'pcmanfm' "$INST" \
+   && grep -q -- '--barra' "$INST" \
+   && grep -q 'i3blocks' "$INST"; then
+    ok 'deb4me-instalar (asistente, contraseña real, sesión deb4me, home completo, idioma, extras, barra y GRUB BIOS+UEFI)'
 else fail 'deb4me-instalar'; fi
 
 # 3b6. Paquetes necesarios para instalar desde la ISO viva

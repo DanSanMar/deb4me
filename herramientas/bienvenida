@@ -84,8 +84,12 @@ detalle() {
         8) printf '%sExtras opcionales%s\n\n' "$TITULO_ON" "$TITULO_OFF"
            printf 'Win + g abre Thunar o PCManFM si están instalados; si no, ranger.\n'
            printf 'Win + b abre Firefox ESR, qutebrowser o el navegador disponible.\n'
-           printf 'No vienen en el ISO (para mantenerlo liviano). Instalarlos:\n'
+           printf 'No vienen en el ISO (para mantenerlo liviano). Instalarlos con:\n'
            printf '  %sdeb4me-extras%s  o  %ssudo apt install thunar pcmanfm firefox-esr qutebrowser%s\n' \
+               "$ATAJO_ON" "$ATAJO_OFF" "$ATAJO_ON" "$ATAJO_OFF"
+           printf '\nBarra base: i3bar + i3status (siempre disponible); mejora opcional:\n'
+           printf 'i3blocks (perfil, teclado, red, disco, hora) o polybar como extra superior.\n'
+           printf 'Cambiar con: %sdeb4me-barra show%s · ver: %sdeb4me-barra --help%s\n' \
                "$ATAJO_ON" "$ATAJO_OFF" "$ATAJO_ON" "$ATAJO_OFF" ;;
         9) printf '%sNo volver a mostrar%s\n\n' "$TITULO_ON" "$TITULO_OFF"
            printf 'Crea %s y no se abre automáticamente al entrar a i3.\n' "$MARCA"

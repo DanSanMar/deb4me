@@ -3,8 +3,9 @@
 #
 # Modos:
 #   deb4me-instalar
-#       Asistente interactivo: idioma, teclado, red, disco, perfil, usuario y
-#       contraseña; pide confirmación YES antes de borrar el disco.
+#       Asistente interactivo: idioma, teclado, red, perfil, navegador, gestor
+#       de archivos, barra, disco, usuario y contraseña; pide confirmación YES
+#       antes de borrar el disco.
 #   sudo deb4me-instalar --ejecutar /dev/sdX
 #       Instala en el disco indicado (pregunta lo que falte).
 #   sudo deb4me-instalar --dry-run /dev/sdX
@@ -12,7 +13,7 @@
 #   sudo deb4me-instalar --ejecutar /dev/sdX --usuario NOMBRE --password CLAVE \
 #                        --perfil minimo|estandar [--lang es_ES.UTF-8] [--kbd es] \
 #                        [--navegador firefox-esr|qutebrowser|ninguno] \
-#                        [--archivos thunar|pcmanfm|ranger]
+#                        [--archivos thunar|pcmanfm|ranger] [--barra base|i3blocks]
 #       Instalación no interactiva (además pide YES).
 
 set -euo pipefail
@@ -31,8 +32,10 @@ PASSWORD_SET=0
 PERFIL_SET=0
 NAVEGADOR=""
 ARCHIVOS=""
+BARRA=""
 NAVEGADOR_SET=0
 ARCHIVOS_SET=0
+BARRA_SET=0
 
 FZF_COLORES="${FZF_COLORES:-border:#ff5555,pointer:#92ff92,header:#5fb2ff,label:#5fb2ff,prompt:#5fb2ff,marker:#92ff92,fg+:-1:bold,bg+:236,hl:-1:underline,hl+:-1:bold:underline}"
 
@@ -58,6 +61,7 @@ Opciones:
   --kbd DISTRIB        Distribución de teclado (es, us, fr, de, pt...)
   --navegador NAV      firefox-esr (por defecto), qutebrowser o ninguno
   --archivos GESTOR    thunar, pcmanfm o ranger (por defecto)
+  --barra MODO         base: i3bar+i3status (por defecto) o i3blocks: barra mejorada
   -h, --help           Muestra esta ayuda
 
 Crea 3 particiones GPT: BIOS Boot 1M + EFI 512M + raíz ext4.
@@ -76,6 +80,7 @@ while [ $# -gt 0 ]; do
         --kbd)      KBD="${2:-}"; shift 2 ;;
         --navegador) NAVEGADOR="${2:-}"; NAVEGADOR_SET=1; shift 2 ;;
         --archivos)  ARCHIVOS="${2:-}"; ARCHIVOS_SET=1; shift 2 ;;
+        --barra)     BARRA="${2:-}"; BARRA_SET=1; shift 2 ;;
         -h|--help)  ayuda; exit 0 ;;
         /dev/*)     DISCO="$1"; shift ;;
         *) err "Argumento desconocido: $1"; exit 2 ;;
@@ -91,6 +96,10 @@ esac
 case "$ARCHIVOS" in
     ""|thunar|pcmanfm|ranger) ;;
     *) err "Gestor de archivos inválido: $ARCHIVOS (usa thunar, pcmanfm o ranger)"; exit 2 ;;
+esac
+case "$BARRA" in
+    ""|base|i3blocks) ;;
+    *) err "Barra inválida: $BARRA (usa base o i3blocks)"; exit 2 ;;
 esac
 
 if [ -z "$DISCO" ]; then
@@ -438,6 +447,19 @@ elegir_gestor_archivos() {
     msg "Gestor de archivos: $ARCHIVOS"
 }
 
+elegir_barra() {
+    printf '\n=== Barra de estado ===\n'
+    printf '1) Básica: i3bar + i3status · ligera, sin extras [por defecto]\n'
+    printf '2) Mejorada: i3bar + i3blocks · perfil, teclado, red, disco, hora\n'
+    local op
+    read -r -p 'Elige barra [1]: ' op || true
+    case "$op" in
+        2) BARRA='i3blocks' ;;
+        *) BARRA='base' ;;
+    esac
+    msg "Barra: $BARRA"
+}
+
 pedir_usuario() {
     local u
     while true; do
@@ -475,6 +497,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
     echo "  Perfil:    $PERFIL"
     echo "  Navegador: ${NAVEGADOR:-firefox-esr}"
     echo "  Archivos:  ${ARCHIVOS:-ranger}"
+    echo "  Barra:     ${BARRA:-base}"
     echo "  Usuario:   ${USUARIO:-(se pregunta al instalar)}"
     echo '  1. Tabla GPT: BIOS Boot 1M + EFI 512M + raíz ext4'
     echo '  2. debootstrap trixie en /mnt/deb4me-target'
@@ -498,14 +521,16 @@ if [ "$MODO_WIZARD" -eq 1 ]; then
     fi
     configurar_red || true
     [ "$PERFIL_SET" -eq 1 ] || elegir_perfil
-    [ "$NAVEGADOR_SET" -eq 1 ] || elegir_navegador
-    [ "$ARCHIVOS_SET" -eq 1 ] || elegir_gestor_archivos
+    if [ "$NAVEGADOR_SET" -eq 0 ] || [ -z "$NAVEGADOR" ]; then elegir_navegador; fi
+    if [ "$ARCHIVOS_SET" -eq 0 ] || [ -z "$ARCHIVOS" ]; then elegir_gestor_archivos; fi
+    if [ "$BARRA_SET" -eq 0 ] || [ -z "$BARRA" ]; then elegir_barra; fi
     elegir_disco
 else
     # Instalación con disco indicado: completar valores por defecto
     [ -n "${LANG_CODE:-}" ] || LANG_CODE='es_ES.UTF-8'
-    [ "$NAVEGADOR_SET" -eq 1 ] || NAVEGADOR='firefox-esr'
-    [ "$ARCHIVOS_SET" -eq 1 ] || ARCHIVOS='ranger'
+    [ -n "$NAVEGADOR" ] || NAVEGADOR='firefox-esr'
+    [ -n "$ARCHIVOS" ] || ARCHIVOS='ranger'
+    [ -n "$BARRA" ] || BARRA='base'
 fi
 
 # Normaliza/valida también los valores recibidos por CLI en modo asistente
@@ -536,6 +561,7 @@ printf '  Disco:     %s\n' "$DISCO"
 printf '  Perfil:    %s\n' "$PERFIL"
 printf '  Navegador: %s\n' "$NAVEGADOR"
 printf '  Archivos:  %s\n' "$ARCHIVOS"
+printf '  Barra:     %s\n' "$BARRA"
 printf '  Usuario:   %s\n' "$USUARIO"
 printf '  Idioma:    %s\n' "$LANG_CODE"
 printf '  Teclado:   %s\n' "$KBD"
@@ -658,6 +684,9 @@ esac
 case "$ARCHIVOS" in
     thunar|pcmanfm) PAQUETES+=("$ARCHIVOS") ;;
 esac
+case "$BARRA" in
+    i3blocks) PAQUETES+=(i3blocks) ;;
+esac
 mapfile -t PAQUETES < <(printf '%s\n' "${PAQUETES[@]}" | sort -u)
 [ "${#PAQUETES[@]}" -gt 0 ] || { err 'La lista de paquetes está vacía'; exit 1; }
 
@@ -752,7 +781,7 @@ if [ -n "$HOME_DIR" ] && [ -d "$HOME_DIR" ]; then
         cp -a /usr/local/share/deb4me/stk/. "$HOME_DIR/STK/"
         rm -rf "$HOME_DIR/STK/.git"
     fi
-    # Preferencias elegidas en el instalador para los lanzadores Win+b / Win+g
+    # Preferencias elegidas en el instalador (navegador, archivos y barra)
     mkdir -p "$HOME_DIR/.config/deb4me"
     case "$NAVEGADOR" in
         firefox-esr|qutebrowser)
@@ -765,6 +794,11 @@ if [ -n "$HOME_DIR" ] && [ -d "$HOME_DIR" ]; then
     case "$ARCHIVOS" in
         thunar|pcmanfm|ranger)
             printf '%s\n' "$ARCHIVOS" > "$HOME_DIR/.config/deb4me/archivos"
+            ;;
+    esac
+    case "$BARRA" in
+        base|i3blocks)
+            printf '%s\n' "$BARRA" > "$HOME_DIR/.config/deb4me/barra"
             ;;
     esac
     chown -R "$USUARIO:$USUARIO" "$HOME_DIR"
@@ -797,7 +831,7 @@ ESTADO=0
 if PAQUETES_STR="${PAQUETES[*]}" \
    USUARIO="$USUARIO" PASSWORD="$PASSWORD" PERFIL="$PERFIL" \
    DISCO="$DISCO" LANG_CODE="$LANG_CODE" KBD="$KBD" \
-   NAVEGADOR="$NAVEGADOR" ARCHIVOS="$ARCHIVOS" \
+   NAVEGADOR="$NAVEGADOR" ARCHIVOS="$ARCHIVOS" BARRA="$BARRA" \
    chroot "$TARGET" /bin/bash /tmp/deb4me-chroot-install.sh; then
     ESTADO=0
 else

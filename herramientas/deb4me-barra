@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# deb4me-barra — selecciona y muestra la barra de estado de Deb4me
+# Modos:
+#   base      → i3bar + i3status (por defecto; siempre disponible)
+#   i3blocks  → i3bar + i3blocks (módulos: perfil, teclado, red, sistema...)
+#   polybar   → i3bar abajo + polybar arriba como complemento visual
+#
+# Preferencia en ~/.config/deb4me/barra.
+# Uso: deb4me-barra [show|status|auto|set base|i3blocks|polybar|--help]
+
+PREF_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/deb4me"
+PREF_FILE="$PREF_DIR/barra"
+I3BLOCKS_CFG="${XDG_CONFIG_HOME:-$HOME/.config}/i3blocks/config"
+POLYBAR_CFG="${XDG_CONFIG_HOME:-$HOME/.config}/polybar/config.ini"
+
+aviso() { printf '[deb4me-barra] %s\n' "$*"; }
+error() { printf '[deb4me-barra] %s\n' "$*" >&2; }
+
+leer_modo() {
+    local m=""
+    if [ -r "$PREF_FILE" ]; then
+        m="$(head -n1 "$PREF_FILE" 2>/dev/null | tr -d '[:space:]')"
+    fi
+    case "$m" in
+        base|i3blocks|polybar) printf '%s' "$m" ;;
+        *) printf 'base' ;;
+    esac
+}
+
+modo_status() {
+    local modo cfg=""
+    modo="$(leer_modo)"
+    if [ "$modo" = "i3blocks" ] && command -v i3blocks >/dev/null 2>&1; then
+        if [ -r "$I3BLOCKS_CFG" ]; then
+            cfg="$I3BLOCKS_CFG"
+        elif [ -r /etc/i3blocks.conf ]; then
+            cfg=/etc/i3blocks.conf
+        fi
+        if [ -n "$cfg" ]; then
+            exec i3blocks -c "$cfg"
+        fi
+    fi
+    # Respaldo fiable: i3bar + i3status siempre disponibles
+    exec i3status
+}
+
+modo_auto() {
+    local modo
+    modo="$(leer_modo)"
+    if [ "$modo" = "polybar" ] && [ -n "${DISPLAY:-}" ] \
+       && command -v polybar >/dev/null 2>&1 && [ -r "$POLYBAR_CFG" ]; then
+        if ! pgrep -x polybar >/dev/null 2>&1; then
+            exec polybar -c "$POLYBAR_CFG" deb4me
+        fi
+    fi
+    exit 0
+}
+
+modo_set() {
+    local nuevo="${1:-}"
+    case "$nuevo" in
+        base|i3blocks|polybar) ;;
+        *)
+            error "Modo inválido: ${nuevo:-vacío} (usa base, i3blocks o polybar)"
+            exit 2
+            ;;
+    esac
+    mkdir -p "$PREF_DIR" || { error "No se pudo crear $PREF_DIR"; exit 1; }
+    printf '%s\n' "$nuevo" > "$PREF_FILE" || { error "No se pudo guardar $PREF_FILE"; exit 1; }
+
+    if [ "$nuevo" = "i3blocks" ] && ! command -v i3blocks >/dev/null 2>&1; then
+        aviso "Aviso: i3blocks no está instalado; se usará i3status hasta instalarlo."
+    fi
+    if [ "$nuevo" = "polybar" ] && ! command -v polybar >/dev/null 2>&1; then
+        aviso "Aviso: polybar no está instalado; se usará solo i3bar+i3status hasta instalarlo."
+    fi
+    if [ "$nuevo" != "polybar" ] && command -v pkill >/dev/null 2>&1; then
+        pkill -x polybar 2>/dev/null || true
+    fi
+    aviso "Barra configurada: $nuevo. Recarga i3 (Win+Shift+r) para aplicar los cambios."
+}
+
+case "${1:-show}" in
+    show)
+        leer_modo; printf '\n'
+        ;;
+    estado)
+        leer_modo; printf '\n'
+        ;;
+    status)
+        modo_status
+        ;;
+    auto)
+        modo_auto
+        ;;
+    set)
+        modo_set "${2:-}"
+        ;;
+    --help|-h)
+        cat <<'EOF'
+deb4me-barra — barra de estado de Deb4me
+
+Uso: deb4me-barra [show|status|auto|set MODE|--help]
+  show          muestra el modo actual (base, i3blocks o polybar)
+  status        lo usa i3bar: ejecuta i3blocks o, si falla, i3status
+  auto          lo usa i3 al arrancar: lanza polybar si está elegida
+  set MODE      guarda la preferencia: base, i3blocks o polybar
+EOF
+        ;;
+    *)
+        error "Opción desconocida: $1"
+        exit 2
+        ;;
+esac

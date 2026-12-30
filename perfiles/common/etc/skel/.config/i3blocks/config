@@ -1,0 +1,44 @@
+# i3blocks — barra mejorada de Deb4me (se usa dentro de i3bar)
+# Activar con: deb4me-barra set i3blocks  (o eligiéndola en deb4me-instalar)
+separator=true
+separator_block_width=15
+markup=pango
+color=#d0d0d0
+
+[perfil]
+label=perfil:
+command=sed -n 's/^DEB4ME_PROFILE=//p' /etc/deb4me/profile 2>/dev/null || echo deb4me
+interval=30
+color=#5fb2ff
+
+[teclado]
+label=kbd:
+command=setxkbmap -query 2>/dev/null | awk '/^layout:/ {print $2}'
+interval=5
+color=#92ff92
+
+[red]
+label=red:
+command=ssid=$(nmcli -t -f active,ssid dev wifi 2>/dev/null | awk -F: '$1=="yes" {print $2; exit}'); [ -n "$ssid" ] || ssid=$(nmcli -t -f NAME connection show --active 2>/dev/null | head -n1); printf '%s' "${ssid:-sin red}"
+interval=10
+
+[disco]
+label=disco:
+command=df -h / | awk 'NR==2 {print $4 " libre"}'
+interval=60
+
+[memoria]
+label=mem:
+command=free -h | awk '/^Mem:/ {print $3 "/" $2}'
+interval=15
+
+[carga]
+label=carga:
+command=cut -d' ' -f1-3 /proc/loadavg
+interval=15
+
+[fecha]
+label=
+command=date '+%Y-%m-%d %H:%M'
+interval=10
+color=#ffb86c

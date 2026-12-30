@@ -27,6 +27,10 @@ híbrida BIOS/UEFI y, a la vez, poder aplicarlo sobre una Debian ya instalada.
 - **Navegador y gestor gráfico opcionales**: no se incluyen en el ISO; el instalador y la
   configuración guiada permiten instalar Firefox ESR o qutebrowser (`Win + b`) y Thunar o
   PCManFM (`Win + g`; si no hay ninguno, ranger).
+- **Barra de estado**: base `i3bar + i3status` siempre disponible; el instalador permite
+  elegir la mejora práctica con `i3blocks` (perfil, teclado, red, disco, hora) manteniendo
+  `i3bar`, y `polybar` queda como extra visual opcional (`deb4me-extras`, barra superior
+  complementaria con `i3bar` de respaldo).
 
 ## Estructura
 

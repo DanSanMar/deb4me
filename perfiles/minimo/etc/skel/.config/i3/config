@@ -18,6 +18,9 @@ exec --no-startup-id xss-lock --transfer-sleep-lock -- i3lock --nofork
 # Restaurar el último fondo elegido con `wallpaper`
 exec --no-startup-id wallpaper --restore
 
+# Barra de estado: base (i3bar+i3status), i3blocks o polybar como extra visual
+exec --no-startup-id deb4me-barra auto
+
 # Red sin applet: usa nmcli / nmtui (Win+Shift+p → [n])
 # Volumen con ALSA (amixer); sin PulseAudio
 set $refresh_i3status killall -SIGUSR1 i3status
@@ -184,7 +187,7 @@ bindsym $mod+r mode "resize"
 # Start i3bar to display a workspace bar (plus the system information i3status
 # finds out, if available)
 bar {
-        status_command i3status
+        status_command deb4me-barra status
 }
 
 set $mode_system Sistema: [s]uspender [r]einiciar [p]apagar [b]loquear | [c]onfigurar [a]tajos [g]uías [w]bienvenida [f]ondo [n]red

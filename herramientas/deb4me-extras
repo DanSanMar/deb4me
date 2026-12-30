@@ -14,6 +14,12 @@ if [ "$(id -u)" -ne 0 ] && ! command -v sudo >/dev/null 2>&1; then
 fi
 SUDO="$( [ "$(id -u)" -eq 0 ] && printf '' || printf 'sudo' )"
 
+guardar_pref() {
+    local clave="$1" valor="$2" dir="${XDG_CONFIG_HOME:-$HOME/.config}/deb4me"
+    mkdir -p "$dir" 2>/dev/null || return 0
+    printf '%s\n' "$valor" > "$dir/$clave" 2>/dev/null || true
+}
+
 opciones() {
     cat <<EOF
 1. ${ATAJO_ON}Thunar${ATAJO_OFF} │ Gestor de archivos gráfico ligero · Win+g lo abre
@@ -21,7 +27,9 @@ opciones() {
 3. ${ATAJO_ON}Firefox ESR${ATAJO_OFF} │ Navegador gráfico · Win+b lo abre
 4. ${ATAJO_ON}qutebrowser${ATAJO_OFF} │ Navegador ligero con atajos tipo Vim · Win+b lo abre
 5. ${ATAJO_ON}Geany${ATAJO_OFF} │ Editor gráfico ligero (micro ya viene incluido)
-6. ${ATAJO_ON}Salir${ATAJO_OFF} │ No instalar nada
+6. ${ATAJO_ON}Barra i3blocks${ATAJO_OFF} │ Mejora i3bar+i3status con módulos propios
+7. ${ATAJO_ON}Polybar${ATAJO_OFF} │ Barra superior extra (i3bar sigue abajo de respaldo)
+8. ${ATAJO_ON}Salir${ATAJO_OFF} │ No instalar nada
 EOF
 }
 
@@ -29,24 +37,50 @@ sel=$(opciones | fzf --ansi --reverse --height='70%' --border=rounded \
     --prompt='Extras > ' --header='Opcionales · no incluidos en el ISO · Esc: salir' \
     --color="$FZF_COLORES" --no-multi) || exit 0
 
+MODO_BARRA=""
 case "${sel%%.*}" in
     1) PAQ=thunar ;;
     2) PAQ=pcmanfm ;;
     3) PAQ=firefox-esr ;;
     4) PAQ=qutebrowser ;;
     5) PAQ=geany ;;
+    6) PAQ=i3blocks; MODO_BARRA=i3blocks ;;
+    7) PAQ=polybar; MODO_BARRA=polybar ;;
     *) exit 0 ;;
 esac
 
 printf 'Instalando %s ...\n' "$PAQ"
 # shellcheck disable=SC2086
 $SUDO apt-get update && $SUDO apt-get install -y --no-install-recommends "$PAQ"
+INSTALADO=$?
+if [ "$INSTALADO" -ne 0 ]; then
+    printf '\nNo se pudo instalar %s.\n' "$PAQ" >&2
+    exit "$INSTALADO"
+fi
+
+if [ -n "$MODO_BARRA" ]; then
+    if command -v deb4me-barra >/dev/null 2>&1; then
+        deb4me-barra set "$MODO_BARRA" || true
+    else
+        guardar_pref barra "$MODO_BARRA"
+        printf '\nBarra configurada: %s. Recarga i3 (Win+Shift+r).\n' "$MODO_BARRA"
+    fi
+fi
+
 case "$PAQ" in
     thunar|pcmanfm)
+        guardar_pref archivos "$PAQ"
         printf '\nListo. Win+g abrirá el gestor gráfico (puedes cambiar la preferencia en deb4me-config-instalacion).\n'
         ;;
     firefox-esr|qutebrowser)
+        guardar_pref navegador "$PAQ"
         printf '\nListo. Win+b abrirá el navegador (puedes cambiar la preferencia en deb4me-config-instalacion).\n'
+        ;;
+    i3blocks)
+        printf '\nListo. i3blocks está activo en i3bar (recarga i3 con Win+Shift+r si hace falta).\n'
+        ;;
+    polybar)
+        printf '\nListo. Polybar aparecerá arriba al recargar i3 (Win+Shift+r); i3bar sigue abajo.\n'
         ;;
     *)
         printf '\nListo. Paquete %s instalado.\n' "$PAQ"

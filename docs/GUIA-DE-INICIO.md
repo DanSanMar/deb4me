@@ -30,9 +30,10 @@ disco:
 3. Perfil (`estandar` o `minimo`).
 4. Navegador: Firefox ESR, qutebrowser o ninguno.
 5. Gestor de archivos: Thunar, PCManFM o ranger (ya incluido).
-6. Disco destino (omite el medio de arranque vivo).
-7. Usuario y contraseña (por defecto propone `deb4me`).
-8. Confirmación escribiendo `YES`.
+6. Barra de estado: básica (`i3bar + i3status`) o mejorada (`i3bar + i3blocks`).
+7. Disco destino (omite el medio de arranque vivo).
+8. Usuario y contraseña (por defecto propone `deb4me`).
+9. Confirmación escribiendo `YES`.
 
 Después particiona GPT (BIOS Boot 1 MB + EFI 512 MB + raíz ext4), ejecuta
 `debootstrap` de Debian 13, instala los paquetes del perfil, crea el usuario y
@@ -145,17 +146,30 @@ sudo stk
 
 El wrapper ofrece además un menú «Entorno» con atajos, guías, perfil y replicación. En i3 también está en `Win+Shift+p`.
 
-## 8. Navegador y gestor de archivos gráfico (opcionales)
+## 8. Navegador, gestor de archivos y barra (opcionales)
 
 Por defecto **no se incluyen en el ISO** Firefox ESR, qutebrowser, Thunar ni PCManFM para mantenerlo liviano. El instalador y `deb4me-config-instalacion` permiten elegirlos e instalarlos; también bajo demanda (sin reconstruir el ISO):
 
 ```sh
-deb4me-extras     # menú fzf: Thunar, PCManFM, Firefox ESR, qutebrowser, Geany
+deb4me-extras     # menú fzf: Thunar, PCManFM, Firefox ESR, qutebrowser, i3blocks, polybar, Geany
 # o directamente:
-sudo apt install thunar pcmanfm firefox-esr qutebrowser
+sudo apt install thunar pcmanfm firefox-esr qutebrowser i3blocks polybar
 ```
 
 `Win + g` abre Thunar o PCManFM (según `~/.config/deb4me/archivos` y lo instalado) y, si no hay ninguno, ranger. `Win + b` abre Firefox ESR o qutebrowser (según `~/.config/deb4me/navegador` y lo instalado).
+
+### Barra de estado
+
+La base es **i3bar + i3status** y siempre queda disponible como respaldo. En el instalador se puede elegir la mejora **i3blocks**, que mantiene `i3bar` y añade módulos de perfil, teclado, red (`nmcli`), disco, memoria y hora. La preferencia se guarda en `~/.config/deb4me/barra` y se cambia con:
+
+```sh
+deb4me-barra show              # base, i3blocks o polybar
+deb4me-barra set base          # i3bar + i3status
+deb4me-barra set i3blocks      # requiere el paquete i3blocks
+deb4me-barra set polybar       # barra superior extra; requiere polybar
+```
+
+`polybar` está disponible como extra en `deb4me-extras`; se usa como barra superior complementaria dejando `i3bar` abajo como respaldo. Si falta el binario o la configuración, `deb4me-barra` cae automáticamente a `i3status`.
 
 ## 9. Siguientes pasos
 
