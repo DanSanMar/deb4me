@@ -53,7 +53,7 @@ Opciones:
   -h, --help           Muestra esta ayuda
 
 Crea 3 particiones GPT: BIOS Boot 1M + EFI 512M + raíz ext4.
-Formatea y borra el disco indicado. No toca Samba.
+Formatea y borra el disco indicado. 
 EOF
 }
 
@@ -97,28 +97,87 @@ hay_internet() {
 
 elegir_idioma_teclado() {
     printf '\n=== Idioma y teclado ===\n'
-    printf '1) Español (es_ES.UTF-8, teclado es)\n'
-    printf '2) English (en_US.UTF-8, teclado us)\n'
-    printf '3) Otro idioma\n'
-    local op kbd_def lang_def
-    read -r -p 'Elige idioma [1]: ' op || true
-    case "$op" in
-        2) lang_def='en_US.UTF-8'; kbd_def='us' ;;
-        3)
-            read -r -p 'Código de idioma (p. ej. fr_FR.UTF-8): ' lang_def || true
-            [ -n "$lang_def" ] || lang_def='es_ES.UTF-8'
-            kbd_def='es'
-            ;;
-        *) lang_def='es_ES.UTF-8'; kbd_def='es' ;;
-    esac
-    [ -n "${LANG_CODE:-}" ] || LANG_CODE="$lang_def"
-    read -r -p "Distribución de teclado [es/us/fr/de/pt] (por defecto $kbd_def): " k || true
-    KBD="${KBD:-${k:-$kbd_def}}"
-    case "$KBD" in
-        [a-z][a-z]) ;;
-        *) KBD="$kbd_def" ;;
-    esac
-    command -v loadkeys >/dev/null 2>&1 && loadkeys "$KBD" 2>/dev/null || true
+
+    # --- 1. Idioma ---------------------------------------------------------
+    # Tabla de opciones: código de locale + teclado sugerido.
+    local -A IDIOMAS=(
+        [1]="es_ES.UTF-8:es"
+        [2]="en_US.UTF-8:us"
+        [3]="fr_FR.UTF-8:fr"
+        [4]="de_DE.UTF-8:de"
+        [5]="pt_PT.UTF-8:pt"
+    )
+    local op lang_def kbd_def k kbd_sugerido kbd_candidato
+
+    # Si ya venía un locale por CLI, úsalo como sugerencia por defecto.
+    local lang_sugerido="${LANG_CODE:-es_ES.UTF-8}"
+
+    printf 'Idioma del sistema:\n'
+    printf '  1) Español       (es_ES.UTF-8, teclado es)\n'
+    printf '  2) English       (en_US.UTF-8, teclado us)\n'
+    printf '  3) Français      (fr_FR.UTF-8, teclado fr)\n'
+    printf '  4) Deutsch       (de_DE.UTF-8, teclado de)\n'
+    printf '  5) Português     (pt_PT.UTF-8, teclado pt)\n'
+    printf '  6) Otro (introducir manualmente)\n'
+
+    read -r -p "Elige idioma [${lang_sugerido} / 1]: " op || true
+    op="${op:-}"
+
+    if [ -z "$op" ] && [ -n "${LANG_CODE:-}" ]; then
+        lang_def="$LANG_CODE"
+        kbd_def="${KBD:-es}"
+    else
+        op="${op:-1}"
+        case "$op" in
+            1|2|3|4|5)
+                lang_def="${IDIOMAS[$op]%%:*}"
+                kbd_def="${IDIOMAS[$op]##*:}"
+                ;;
+            6)
+                read -r -p 'Código de locale (p. ej. ca_ES.UTF-8 o ca_ES.UTF-8@valencia): ' lang_def || true
+                lang_def="${lang_def:-es_ES.UTF-8}"
+                # Acepta C.UTF-8, xx_XX(.CODEC)? y modificadores opcionales (@variante).
+                if ! [[ "$lang_def" =~ ^(C(\.[A-Za-z0-9-]+)?|[a-z]{2,3}_[A-Z]{2}(\.[A-Za-z0-9-]+)?(@[A-Za-z0-9_-]+)?)$ ]]; then
+                    printf 'Aviso: "%s" no parece un locale válido; se usará es_ES.UTF-8.\n' \
+                        "$lang_def" >&2
+                    lang_def='es_ES.UTF-8'
+                fi
+                read -r -p 'Distribución de teclado (p. ej. es, us, latam, fr, de, pt): ' kbd_def || true
+                kbd_def="${kbd_def:-es}"
+                ;;
+            *)
+                printf 'Opción no válida; se usará Español.\n' >&2
+                lang_def='es_ES.UTF-8'
+                kbd_def='es'
+                ;;
+        esac
+    fi
+
+    # --- 2. Teclado --------------------------------------------------------
+    kbd_sugerido="${KBD:-$kbd_def}"
+    read -r -p "Teclado [${kbd_sugerido}] (Enter para aceptar): " k || true
+    kbd_candidato="${k:-$kbd_sugerido}"
+
+    # Normaliza a minúsculas; permite layouts de 2-8 chars, variantes (-/+) o listas (es,us).
+    kbd_candidato="${kbd_candidato,,}"
+    if [[ ! "$kbd_candidato" =~ ^[a-z]{2,8}([-+][a-z0-9]+)?(,[a-z]{2,8}([-+][a-z0-9]+)?)*$ ]]; then
+        printf 'Aviso: teclado "%s" no válido; se usará %s.\n' "$kbd_candidato" "$kbd_def" >&2
+        kbd_candidato="$kbd_def"
+    fi
+
+    # --- 3. Aplicar --------------------------------------------------------
+    LANG_CODE="$lang_def"
+    KBD="$kbd_candidato"
+
+    if command -v loadkeys >/dev/null 2>&1; then
+        # loadkeys aplica mapas de consola si hay TTY; no valida el catálogo completo.
+        if ! loadkeys "${KBD%%,*}" 2>/dev/null; then
+            printf 'Aviso: no se pudo aplicar el mapa de consola "%s" con loadkeys.\n' \
+                "${KBD%%,*}" >&2
+        fi
+    fi
+
+    # --- 4. Resumen --------------------------------------------------------
     msg "Idioma: $LANG_CODE · Teclado: $KBD"
 }
 
