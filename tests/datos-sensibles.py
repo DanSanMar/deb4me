@@ -338,6 +338,14 @@ def escanear_contenido(ruta, data, cfg):
         if clave not in PASSES_URL_PERMITIDOS:
             hallazgos.append((data.count(b"\n", 0, m.start()) + 1, "Contraseña incrustada en URL"))
 
+    # 2b. Metadatos EXIF en imágenes (pueden contener GPS/autor/dispositivo).
+    # JPEG: SOI + APP1 con cabecera Exif\0\0
+    if data[:2] == b"\xff\xd8" and b"Exif\x00\x00" in data[:131072]:
+        hallazgos.append((1, "Imagen JPEG con metadatos EXIF (puede contener GPS/autor/dispositivo)"))
+    # PNG: chunk eXIf
+    if data[:8] == b"\x89PNG\r\n\x1a\n" and b"eXIf" in data[:131072]:
+        hallazgos.append((1, "Imagen PNG con metadatos EXIF (puede contener GPS/autor/dispositivo)"))
+
     if b"\0" in data[:8192]:
         return deduplicar(hallazgos)  # binario: solo reglas de bytes de alta precisión
 
@@ -413,6 +421,9 @@ def _self_test_unidad():
     tok_sk = "sk" + "-" + "Z9y8X7" * 5
     jwt = "eyJhbGciOiJIUzI1NiJ9" + "." + "eyJzdWIiOiIxMjM0NTY3ODkwIn0" + "." + "SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJVadQssw5c"
 
+    # JPEG mínimo con segmento APP1 EXIF (sin GPS real, solo marcador Exif\0\0)
+    jpeg_exif = b"\xff\xd8\xff\xe1\x00\x10Exif\x00\x00II*\x00\x08\x00\x00\x00\xff\xd9"
+    png_exif = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0aeXIf\x00\x00\x00\x00IEND\xaeB`\x82"
     casos_malos = [
         ("clave_ssh_contenido", "clave.txt", priv_begin + "\nabc123\n"),
         ("nombre_id_rsa", "id_rsa", "contenido cualquiera\n"),
@@ -422,6 +433,8 @@ def _self_test_unidad():
         ("nombre_shadow", "etc/shadow", "root:x:0:0::/root:/bin/sh\n"),
         ("token_github", "script.sh", "TOKEN=" + tok_gh + "\n"),
         ("token_github_en_binario", "imagen.jpg", b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x00" + tok_gh.encode() + b"\n"),
+        ("jpeg_con_exif", "foto.jpg", jpeg_exif),
+        ("png_con_exif", "foto.png", png_exif),
         ("token_aws", "config.txt", "aws = " + tok_aws + "\n"),
         ("token_sk", "notas.md", "clave: " + tok_sk + "\n"),
         ("jwt", "notas.md", jwt + "\n"),
@@ -469,6 +482,7 @@ def _self_test_unidad():
         ("id_ed25519.pub", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINotAPrivateKeyJustPublicDataExample\n"),
         (".env.example", "API_KEY=tu_api_key_aqui\nPASSWORD=changeme\nTOKEN=<pegar-token>\n"),
         ("conf.ini", "password = password\nsecret = placeholder\ntoken = null\npasswd = xxxx\n"),
+        ("jpeg_sin_exif", b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00H\x00H\x00\x00\xff\xd9".decode('latin1')),
     ]
     for rel, contenido in casos_buenos:
         hs = escanear_contenido("docs/" + rel, contenido.encode("utf-8"), cfg)

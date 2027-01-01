@@ -4,7 +4,10 @@
 
 # Imágenes ISO y sumas generadas fuera del repositorio
 *.iso
+*.iso.sha256
 SHA256SUMS
 
 # Lista local de datos personales prohibidos / excepciones (NUNCA versionar)
 tests/.datos-sensibles.local
+__pycache__/
+*.pyc
