@@ -16,7 +16,11 @@ if [ -n "${1:-}" ]; then
         -h|--help) printf 'Uso: deb4me-perfil [minimo|estandar]\n'; exit 0 ;;
         *) printf 'Perfil desconocido: %s (usa minimo o estandar)\n' "$1" >&2; exit 2 ;;
     esac
-    sudo bash "$APLICAR" "$1" /
+    LIVE=0
+    if [ -d /run/live ] || grep -q 'boot=live' /proc/cmdline 2>/dev/null; then
+        LIVE=1
+    fi
+    sudo env DEB4ME_LIVE="$LIVE" bash "$APLICAR" "$1" /
     printf 'Cierra sesión y vuelve a entrar (o reinicia i3 con Win+Shift+r) para aplicar el cambio.\n'
     exit 0
 fi

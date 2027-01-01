@@ -59,6 +59,10 @@ garantizar_red() {
 
 configurar_wifi() {
     limpiar
+    if command -v deb4me-wifi >/dev/null 2>&1; then
+        deb4me-wifi
+        return $?
+    fi
     printf '%s=== Configurar WiFi / Red ===%s\n\n' "$TITULO_ON" "$TITULO_OFF"
     garantizar_red || return 1
 
@@ -175,16 +179,16 @@ estado() {
     printf 'Terminal:       %s\n' "${TERMINAL:-xterm}"
     printf 'Árbol Deb4me:   %s\n' "$([ -d "$DEB4ME_DIR/stk" ] && echo "OK ($DEB4ME_DIR)" || echo 'FALTA')"
     printf 'Listas pkg:     %s\n' "$([ -d "$DEB4ME_DIR/config/package-lists" ] && echo OK || echo 'FALTA')"
-    printf 'Herramientas:   %s\n' "$(for c in atajos bienvenida stk deb4me-guias deb4me-archivos deb4me-navegador deb4me-barra wallpaper; do command -v "$c" >/dev/null && printf '%s ' "$c"; done)"
+    printf 'Herramientas:   %s\n' "$(for c in atajos bienvenida stk deb4me-guias deb4me-wifi deb4me-archivos deb4me-navegador deb4me-barra wallpaper; do command -v "$c" >/dev/null && printf '%s ' "$c"; done)"
     printf 'Red:            %s\n' "$(command -v nmcli >/dev/null && nmcli -g GENERAL STATE dev 2>/dev/null | head -1 || echo 'sin nmcli')"
-    printf 'WiFi:           %s\n' "$(command -v nmcli >/dev/null && nmcli -f DEVICE,STATE dev | grep wifi | tr '\n' ' ' || echo 'no detectada')"
+    printf 'WiFi:           %s\n' "$(if command -v deb4me-wifi >/dev/null 2>&1; then deb4me-wifi --estado | tr '\n' ' '; else echo 'deb4me-wifi no instalado'; fi)"
     printf 'Samba del host: %s (no gestionado por Deb4me)\n' "$(systemctl is-active smbd 2>/dev/null || echo 'no instalado')"
     pausa
 }
 
 opciones() {
     cat <<EOF
-1. ${ATAJO_ON}▶ Configurar WiFi / Red${ATAJO_OFF} · conectarse sin applet ni ratón
+1. ${ATAJO_ON}▶ Configurar WiFi / Red${ATAJO_OFF} · deb4me-wifi (diagnóstico, firmware y conexión)
 2. ${ATAJO_ON}Completar o reparar instalación${ATAJO_OFF} · instala paquetes y aplica la config
 3. ${ATAJO_ON}Elegir perfil${ATAJO_OFF} · Estándar liviano / Mínimo
 4. ${ATAJO_ON}Abrir gestor de atajos${ATAJO_OFF} · atajos

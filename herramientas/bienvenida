@@ -24,13 +24,28 @@ opciones() {
 1. ${ATAJO_ON}▶ Iniciación rápida${ATAJO_OFF} · los 12 atajos esenciales
 2. ${ATAJO_ON}Configurar teclado${ATAJO_OFF} · es / en / ...
 3. ${ATAJO_ON}Elegir perfil de recursos${ATAJO_OFF} · Mínimo o Estándar
-4. ${ATAJO_ON}Red sin applet${ATAJO_OFF} · nmcli / nmtui
+4. ${ATAJO_ON}Red y WiFi${ATAJO_OFF} · diagnóstico, firmware, rfkill y conexión
 5. ${ATAJO_ON}Contraseña y autologin${ATAJO_OFF} · usuario y lightdm
 6. ${ATAJO_ON}Abrir guías${ATAJO_OFF} · inicio, atajos y configuración
 7. ${ATAJO_ON}Abrir STK${ATAJO_OFF} · gestor general del sistema
 8. ${ATAJO_ON}Extras opcionales${ATAJO_OFF} · Thunar/PCManFM y Firefox ESR/qutebrowser
-9. ${ATAJO_ON}✓ No volver a mostrar${ATAJO_OFF} · crea el marcador
+9. ${ATAJO_ON}Persistencia USB${ATAJO_OFF} · estado, requisitos y preparar USB
+10. ${ATAJO_ON}✓ No volver a mostrar${ATAJO_OFF} · crea el marcador
 EOF
+}
+
+estado_persistencia() {
+    if [ -r /run/deb4me/persistencia ]; then
+        case "$(cat /run/deb4me/persistencia 2>/dev/null)" in
+            activa)  printf 'activa (se guardan los cambios en el USB)' ;;
+            fallida) printf 'FALLIDA (los cambios de esta sesión no se guardarán)' ;;
+            *)       printf 'desconocida' ;;
+        esac
+    elif [ -d /run/live ] || grep -q 'boot=live' /proc/cmdline 2>/dev/null; then
+        printf 'no activada (los cambios se pierden al apagar)'
+    else
+        printf 'no aplica (sistema instalado)'
+    fi
 }
 
 detalle() {
@@ -61,19 +76,32 @@ detalle() {
            printf '  %sEstándar liviano%s → Alacritty, PulseAudio, NetworkManager\n' "$ATAJO_ON" "$ATAJO_OFF"
            printf '  %sMínimo%s           → xterm, ALSA, nmcli (GPU sin OpenGL)\n' "$ATAJO_ON" "$ATAJO_OFF"
            printf 'Cambiar en caliente (requiere sudo): %sdeb4me-perfil%s\n' "$ATAJO_ON" "$ATAJO_OFF" ;;
-        4) printf '%sRed sin applet%s\n\n' "$TITULO_ON" "$TITULO_OFF"
-           printf 'Deb4me no usa nm-applet: la red se gestiona desde la terminal.\n'
-           printf '  %snmcli device wifi list%s\n' "$ATAJO_ON" "$ATAJO_OFF"
-           printf '  %snmcli device wifi connect "SSID" password "CLAVE"%s\n' "$ATAJO_ON" "$ATAJO_OFF"
-           printf '  %snmtui%s  (interfaz de texto)\n' "$ATAJO_ON" "$ATAJO_OFF"
-           printf 'También: %sWin + Shift + p%s → %sn%s abre nmtui.\n' "$ATAJO_ON" "$ATAJO_OFF" "$ATAJO_ON" "$ATAJO_OFF" ;;
+        4) printf '%sRed y WiFi%s\n\n' "$TITULO_ON" "$TITULO_OFF"
+           printf 'Deb4me no usa nm-applet: usa el asistente %sdeb4me-wifi%s.\n' "$ATAJO_ON" "$ATAJO_OFF"
+           printf '  %sdeb4me-wifi%s              asistente (conectar, diagnóstico, activar radio)\n' "$ATAJO_ON" "$ATAJO_OFF"
+           printf '  %sdeb4me-wifi --estado%s     resumen de NetworkManager, rfkill e interfaz\n' "$ATAJO_ON" "$ATAJO_OFF"
+           printf '  %sdeb4me-wifi --diagnostico%s firmware, driver, rfkill, lspci y dmesg\n' "$ATAJO_ON" "$ATAJO_OFF"
+           printf '  %sdeb4me-wifi --activar%s   desbloquea rfkill y enciende la radio WiFi\n' "$ATAJO_ON" "$ATAJO_OFF"
+           printf '  %ssudo rfkill unblock all%s  si aparece bloqueado\n' "$ATAJO_ON" "$ATAJO_OFF"
+           printf 'La ISO incluye firmware WiFi (Intel, Realtek, Atheros, Broadcom, MediaTek...).\n'
+           printf 'En un PC real, si no aparece interfaz WiFi, revisa firmware y rfkill.\n'
+           printf 'Guía completa: %s~/WIFI.md%s (o /usr/local/share/doc/deb4me/WIFI.md).\n' "$ATAJO_ON" "$ATAJO_OFF"
+           printf 'También: %sWin + Shift + p%s → %sn%s y %snmtui%s.\n' "$ATAJO_ON" "$ATAJO_OFF" "$ATAJO_ON" "$ATAJO_OFF" "$ATAJO_ON" "$ATAJO_OFF" ;;
         5) printf '%sContraseña y autologin%s\n\n' "$TITULO_ON" "$TITULO_OFF"
+           printf 'Usuario live: %sdeb4me%s\n' "$ATAJO_ON" "$ATAJO_OFF"
+           printf 'Contraseña inicial: %sdeb4me%s (cámbiala cuando quieras)\n' "$ATAJO_ON" "$ATAJO_OFF"
+           printf 'Persistencia: %s%s%s\n' "$ATAJO_ON" "$(estado_persistencia)" "$ATAJO_OFF"
            printf 'Cambiar la contraseña del usuario: %spasswd%s\n' "$ATAJO_ON" "$ATAJO_OFF"
+           printf 'Con persistencia completa (/ union) el cambio se conserva;\n'
+           printf 'en modo live normal se reinicia a la contraseña inicial.\n'
+           printf 'Si la persistencia falla o quieres preparar el USB: %ssudo deb4me-persistencia%s\n\n' \
+               "$ATAJO_ON" "$ATAJO_OFF"
            printf 'El autologin está en /etc/lightdm/lightdm.conf:\n'
            printf '  %ssudo micro /etc/lightdm/lightdm.conf%s\n' "$ATAJO_ON" "$ATAJO_OFF"
            printf 'Para desactivarlo, comenta %sautologin-user=deb4me%s.\n' "$ATAJO_ON" "$ATAJO_OFF" ;;
         6) printf '%sGuías del sistema%s\n\n' "$TITULO_ON" "$TITULO_OFF"
            printf '  GUIA-DE-INICIO.md · primeros 10 minutos\n'
+           printf '  WIFI.md · diagnóstico, firmware y conexión WiFi\n'
            printf '  ATAJOS.md · chuleta completa (fuente de atajos)\n'
            printf '  CONFIGURACION.md · archivos y comportamiento\n'
            printf '  ARQUITECTURA.md · ISO, perfiles y construcción\n' ;;
@@ -84,14 +112,24 @@ detalle() {
         8) printf '%sExtras opcionales%s\n\n' "$TITULO_ON" "$TITULO_OFF"
            printf 'Win + g abre Thunar o PCManFM si están instalados; si no, ranger.\n'
            printf 'Win + b abre Firefox ESR, qutebrowser o el navegador disponible.\n'
-           printf 'No vienen en el ISO (para mantenerlo liviano). Instalarlos con:\n'
-           printf '  %sdeb4me-extras%s  o  %ssudo apt install thunar pcmanfm firefox-esr qutebrowser%s\n' \
+           printf 'Firefox ESR ya viene en la ISO. Thunar, PCManFM y qutebrowser son opcionales:\n'
+           printf '  %sdeb4me-extras%s  o  %ssudo apt install thunar pcmanfm qutebrowser%s\n' \
                "$ATAJO_ON" "$ATAJO_OFF" "$ATAJO_ON" "$ATAJO_OFF"
            printf '\nBarra base: i3bar + i3status (siempre disponible); mejora opcional:\n'
            printf 'i3blocks (perfil, teclado, red, disco, hora) o polybar como extra superior.\n'
            printf 'Cambiar con: %sdeb4me-barra show%s · ver: %sdeb4me-barra --help%s\n' \
                "$ATAJO_ON" "$ATAJO_OFF" "$ATAJO_ON" "$ATAJO_OFF" ;;
-        9) printf '%sNo volver a mostrar%s\n\n' "$TITULO_ON" "$TITULO_OFF"
+        9) printf '%sPersistencia USB%s\n\n' "$TITULO_ON" "$TITULO_OFF"
+           printf 'Estado actual: %s%s%s\n\n' "$ATAJO_ON" "$(estado_persistencia)" "$ATAJO_OFF"
+           printf 'La opción 4. Persistencia del menú de arranque NO formatea el USB:\n'
+           printf 'solo busca una partición ext4 con etiqueta exacta "persistence"\n'
+           printf 'y un archivo persistence.conf en su raíz con la línea: / union\n\n'
+           printf 'Requisitos: USB de 2 GB o más (recomendado 8 GB), partición libre\n'
+           printf 'de al menos 512 MiB (recomendado varios GB). No hacen falta carpetas.\n\n'
+           printf 'Preparar o diagnosticar (pide confirmación): %ssudo deb4me-persistencia%s\n' \
+               "$ATAJO_ON" "$ATAJO_OFF"
+           printf 'Si añades la partición al USB de arranque, reinicia y elige 4. Persistencia.\n' ;;
+        10) printf '%sNo volver a mostrar%s\n\n' "$TITULO_ON" "$TITULO_OFF"
            printf 'Crea %s y no se abre automáticamente al entrar a i3.\n' "$MARCA"
            printf 'Puedes volver a abrirla cuando quieras con %sbienvenida --force%s.\n' "$ATAJO_ON" "$ATAJO_OFF" ;;
     esac
@@ -122,23 +160,42 @@ EOF
 }
 
 menu_principal() {
-    local sel
+    local sel cabecera
+    cabecera="Usuario: deb4me · Contraseña inicial: deb4me"
+    if [ -r /run/deb4me/persistencia ]; then
+        case "$(cat /run/deb4me/persistencia 2>/dev/null)" in
+            activa)  cabecera="$cabecera · Persistencia: activa" ;;
+            fallida) cabecera="$cabecera · Persistencia: FALLIDA" ;;
+        esac
+    elif [ -d /run/live ] || grep -q 'boot=live' /proc/cmdline 2>/dev/null; then
+        cabecera="$cabecera · Persistencia: no activada"
+    fi
+    cabecera="$cabecera · Esc: salir"
     while true; do
         sel=$(opciones | fzf --ansi --reverse --height='85%' --border=rounded \
             --margin=1,0,0,0 --prompt='Deb4me > ' \
-            --header='Bienvenida · Esc: salir · reabrir con bienvenida --force' \
+            --header="$cabecera" \
             --preview "$0 --preview {1}" --preview-window='right:48%:wrap' \
             --color="$FZF_COLORES" --no-multi) || break
         case "${sel%%.*}" in
             1) seccion_iniciacion ;;
             2) i3-sensible-terminal -e sh -c 'sudo micro /etc/default/keyboard; echo "Aplica con: setxkbmap -layout $(grep XKBLAYOUT /etc/default/keyboard | cut -d\" -f2)"; read -r _' ;;
             3) if command -v deb4me-perfil >/dev/null; then deb4me-perfil; else aviso "deb4me-perfil no está instalado"; fi ;;
-            4) i3-sensible-terminal -e nmtui ;;
-            5) i3-sensible-terminal -e sh -c 'passwd; echo; echo "Autologin: /etc/lightdm/lightdm.conf"; read -r _' ;;
+            4) if command -v deb4me-wifi >/dev/null 2>&1; then
+                   i3-sensible-terminal -e deb4me-wifi
+               else
+                   i3-sensible-terminal -e nmtui
+               fi ;;
+            5) i3-sensible-terminal -e sh -c 'printf "Usuario: deb4me\\nContraseña inicial: deb4me (si no la has cambiado)\\n\\n"; passwd; printf "\\nSi cambias la contraseña, usa persistencia completa (/ union) para conservarla.\\nAutologin: /etc/lightdm/lightdm.conf\\n"; read -r _' ;;
             6) deb4me-guias ;;
             7) stk --directo ;;
             8) exec deb4me-extras ;;
-            9) mkdir -p "${MARCA%/*}"; : > "$MARCA"; aviso "Marcador creado. Hasta luego."; break ;;
+            9) if command -v deb4me-persistencia >/dev/null 2>&1; then
+                   i3-sensible-terminal -e sh -c 'sudo deb4me-persistencia; printf "\nPulsa Enter para cerrar..."; read -r _'
+               else
+                   aviso "deb4me-persistencia no está instalado"
+               fi ;;
+            10) mkdir -p "${MARCA%/*}"; : > "$MARCA"; aviso "Marcador creado. Hasta luego."; break ;;
         esac
     done
 }

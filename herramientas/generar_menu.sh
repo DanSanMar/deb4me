@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # generar_menu.sh — escribe los menús GRUB (UEFI/ISO) y Syslinux (BIOS)
-# de Deb4me con 4 opciones claras: probar (estándar/mínimo), instalar y persistencia.
+# de Deb4me (ISO live) con opciones claras: probar (mínimo/estándar), modo seguro
+# y persistencia. Sin instalador al disco: la instalación la hace Debian oficial.
 # Uso: generar_menu.sh <directorio_binary> [nombre_iso]
 
 set -euo pipefail
@@ -38,20 +39,20 @@ insmod part_gpt
 insmod iso9660
 search --set=root --file /.disk/info
 
-menuentry 'Probar Deb4me — Estándar liviano (sin instalar)' {
-    linux  $KERNEL $COMMON deb4me.profile=estandar
-    initrd $INITRD
-}
-menuentry 'Probar Deb4me — Mínimo · equipos antiguos (sin instalar)' {
+menuentry 'Probar Deb4me — Mínimo (equipos antiguos, sin instalar) [deb4me / deb4me]' {
     linux  $KERNEL $COMMON deb4me.profile=minimo
     initrd $INITRD
 }
-menuentry 'Instalar Deb4me en el disco (asistente de texto)' {
-    linux  $KERNEL $COMMON deb4me.profile=estandar deb4me.install=1
+menuentry 'Probar Deb4me — Estándar liviano (sin instalar) [deb4me / deb4me]' {
+    linux  $KERNEL $COMMON deb4me.profile=estandar
     initrd $INITRD
 }
-menuentry 'Persistencia — guardar cambios en USB (perfil estándar)' {
-    linux  $KERNEL $COMMON deb4me.profile=estandar persistence
+menuentry 'Modo seguro (nomodeset, perfil mínimo) [deb4me / deb4me]' {
+    linux  $KERNEL $COMMON deb4me.profile=minimo nomodeset
+    initrd $INITRD
+}
+menuentry 'Persistencia — guardar cambios en USB (conserva perfil) [deb4me / deb4me]' {
+    linux  $KERNEL $COMMON persistence
     initrd $INITRD
 }
 EOF
@@ -62,34 +63,34 @@ grep -v '^search ' "$BIN_DIR/boot/grub/grub.cfg" > "$BIN_DIR/boot/grub/loopback.
 # ---------- Syslinux (arranque BIOS) ----------
 cat > "$BIN_DIR/isolinux/isolinux.cfg" <<EOF
 # Deb4me — menú Syslinux generado por herramientas/generar_menu.sh
-DEFAULT probar_estandar
+DEFAULT probar_minimo
 TIMEOUT 300
 PROMPT 0
 UI vesamenu.c32
-MENU TITLE Deb4me - Probar o Instalar
+MENU TITLE Deb4me live - usuario: deb4me / clave: deb4me
 MENU BACKGROUND splash.png
 MENU COLOR title 1;36;40 #ffffffff #00000000 std
 MENU COLOR sel   7;37;40 #ff000000 #ffffe000 std
+
+LABEL probar_minimo
+    MENU LABEL Probar Deb4me - Minimo (equipos antiguos, sin instalar)
+    KERNEL $KERNEL
+    APPEND initrd=$INITRD $COMMON deb4me.profile=minimo
 
 LABEL probar_estandar
     MENU LABEL Probar Deb4me - Estandar liviano (sin instalar)
     KERNEL $KERNEL
     APPEND initrd=$INITRD $COMMON deb4me.profile=estandar
 
-LABEL probar_minimo
-    MENU LABEL Probar Deb4me - Minimo - equipos antiguos (sin instalar)
+LABEL seguro
+    MENU LABEL Modo seguro (nomodeset, perfil minimo)
     KERNEL $KERNEL
-    APPEND initrd=$INITRD $COMMON deb4me.profile=minimo
-
-LABEL instalar
-    MENU LABEL Instalar Deb4me en el disco (asistente de texto)
-    KERNEL $KERNEL
-    APPEND initrd=$INITRD $COMMON deb4me.profile=estandar deb4me.install=1
+    APPEND initrd=$INITRD $COMMON deb4me.profile=minimo nomodeset
 
 LABEL persistencia
-    MENU LABEL Persistencia - guardar cambios en USB (perfil estandar)
+    MENU LABEL Persistencia - guardar cambios en USB (conserva perfil)
     KERNEL $KERNEL
-    APPEND initrd=$INITRD $COMMON deb4me.profile=estandar persistence
+    APPEND initrd=$INITRD $COMMON persistence
 EOF
 
 printf '[deb4me] Menús de arranque escritos en %s\n' "$BIN_DIR"

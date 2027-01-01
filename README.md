@@ -34,40 +34,36 @@ Tu sistema no depende de ajustes manuales que se olvidan: vive en **archivos de 
 - **Tu configuración común en un sitio, los matices del hardware aparte:** lo personal (alias de zsh, atajos de i3, `micro`, fondos, scripts en `~/bin`) va en `perfiles/common/`; solo lo que cambia según el equipo va en `perfiles/minimo/` o `perfiles/estandar/`. Ajustas en `common` y todos los perfiles heredan tu personalización.
 - **Tres formas de llevarlo a un equipo:**
   1. **USB en vivo o con persistencia:** arrancas el PC, pruebas *Estándar* o *Mínimo* y decides sin instalar.
-  2. **Instalación limpia en disco:** `deb4me-instalar` pregunta lo justo (idioma, teclado, red, perfil, disco, usuario y contraseña) y deja el home montado con tus atajos, `STK`, `bin/` y guías.
-  3. **Replicar sobre una Debian 13 ya instalada:** `replicar.sh` (en el sistema instalado, `deb4me-replicar`) aplica el perfil **sin formatear ni tocar particiones, Samba ni el shell del usuario**, con simulación `--dry-run` previa y copia de seguridad automática de lo que sobrescribe en `/var/backups/deb4me-<fecha>/`.
+  2. **Replicar sobre una Debian 13 ya instalada (opcional):** `replicar.sh` aplica el perfil **sin formatear ni tocar particiones, Samba, GRUB ni el shell del usuario**, con simulación `--dry-run` previa y copia de seguridad automática de lo que sobrescribe en `/var/backups/deb4me-<fecha>/`. No instala `live-boot`/`live-config` ni servicios de la ISO.
 - **Tuyo y seguro de subir a tu repo:** al ser texto plano en git, puedes mantener tu propia rama o fork con tus alias, atajos y scripts. Para evitar publicar por descuido contraseñas o datos personales al hacer `push`, incluye un escáner y hooks de git que lo bloquean antes de salir (ver más abajo).
 
 ## Principios
 
 - **Base Debian estable**, sin derivados, sin GNOME/KDE, sin Wayland, sin dconf.
 - **Todo en archivos de texto**: `/etc`, `/etc/skel`, `~/.config`, `~/.zshrc`.
-- **Selector de arranque** con 4 opciones claras: *Probar — Estándar liviano*,
-  *Probar — Mínimo (equipos antiguos)*, *Instalar en el disco* y *Persistencia
-  en USB*.
+- **Selector de arranque live** con 4 opciones claras: *Probar — Mínimo (equipos antiguos, por defecto)*,
+  *Probar — Estándar liviano*, *Modo seguro (nomodeset, perfil mínimo)* y *Persistencia en USB*.
+  Sin instalador al disco: la ISO es para probar/usar en vivo.
 - **STK sin parchear** como gestor general, accesible vía wrapper y atajos de i3.
 - **zsh sin Oh My Zsh**, con opciones *shell4me*, `compinit`, zoxide y **Starship**.
 - **micro** como editor por defecto en todo el sistema.
 - **Sesión propia `deb4me-session`** (LightDM `user-session=deb4me`): arranca i3 y abre la
-  guía o el asistente según corresponda.
-- **Instalador interactivo** (`deb4me-instalar`, entrada «Instalar Deb4me en el disco»):
-  pregunta idioma, teclado, red/WiFi, perfil, disco, usuario y contraseña antes de
-  instalar y deja el home del usuario listo (`~/STK`, `~/bin/atajos`, `~/bin/stk`,
-  `~/ATAJOS.md`, `~/GUIA-DE-INICIO.md`).
-- **Configuración guiada** (`deb4me-config-instalacion`) en el primer inicio del sistema
-  instalado y con `Win + c`: idioma/teclado, red, STK, atajos+alias, gestor de archivos
-  (Thunar, PCManFM o ranger), navegador (Firefox ESR o qutebrowser) y fondos de pantalla.
+  guía de bienvenida en el primer arranque live.
+- **Configuración guiada** (`deb4me-config-instalacion`, `Win + c`): idioma/teclado, red,
+  atajos, gestor de archivos (Thunar, PCManFM o ranger), navegador y fondos de pantalla.
+  En live los cambios se conservan solo con persistencia USB. Usuario live `deb4me` y contraseña inicial `deb4me` (se muestra en el menú de arranque y la bienvenida; cámbiala con `passwd`).
+- **WiFi real desde la ISO**: firmware de las tarjetas más comunes en `non-free-firmware`
+  (Intel, Realtek, Atheros, Broadcom, MediaTek, Marvell/Libertas, TI) y asistente
+  `deb4me-wifi` con diagnóstico de `rfkill`, driver, firmware y conexión guiada
+  (también `nmcli`/`nmtui`). Guía completa en `docs/WIFI.md` (`~/WIFI.md`).
+- **Navegador incluido**: `firefox-esr` viene en la ISO (`Win + b`).
 - **Fondos de pantalla** con el pack numerado Deb4me (`deb4me0_…`, `deb4me1.jpg`…) y
   selector `wp`/`wallpaper` con vista previa; permite añadir imágenes propias con
   `wp --add RUTA` y elegirlas junto al pack.
 - **Guía de iniciación** (`bienvenida`) en el primer arranque de la ISO.
-- **Navegador y gestor gráfico opcionales**: no se incluyen en el ISO; el instalador y la
-  configuración guiada permiten instalar Firefox ESR o qutebrowser (`Win + b`) y Thunar o
-  PCManFM (`Win + g`; si no hay ninguno, ranger).
-- **Barra de estado**: base `i3bar + i3status` siempre disponible; el instalador permite
-  elegir la mejora práctica con `i3blocks` (perfil, teclado, red, disco, hora) manteniendo
-  `i3bar`, y `polybar` queda como extra visual opcional (`deb4me-extras`, barra superior
-  complementaria con `i3bar` de respaldo).
+- **Persistencia USB guiada**: `deb4me-persistencia` diagnostica por qué falló la persistencia y prepara un USB (partición ext4 `persistence` + `persistence.conf` con `/ union`) sin borrar la ISO si hay espacio libre; disponible desde la bienvenida y desde el aviso de sesión.
+- **Barra de estado**: base `i3bar + i3status` siempre disponible; `i3blocks` y `polybar`
+  quedan como extras opcionales instalables con conexión a Internet.
 
 ## Estructura
 
@@ -84,9 +80,9 @@ perfiles/                   Fuente de verdad de la configuración
   estandar/                 Alacritty + PulseAudio + NetworkManager
   minimo/                   xterm + ALSA + nmcli (sin OpenGL)
 herramientas/               atajos, bienvenida, deb4me-session, deb4me-config-instalacion,
-                            deb4me-instalar, stk, replicar, ...
+                            deb4me-wifi, deb4me-persistencia, stk, replicar, wallpaper, ...
 vendor/stk/                 Copia de STK (sin parchear) para builds reproducibles
-docs/                       GUIA-DE-INICIO, ATAJOS, CONFIGURACION, ARQUITECTURA
+docs/                       GUIA-DE-INICIO, WIFI, ATAJOS, CONFIGURACION, ARQUITECTURA
 tests/                      validar.sh (comprobaciones sin construir ISO), datos-sensibles.py,
                             instalar-hooks.sh y hooks/ (pre-commit y pre-push)
 ```
@@ -102,8 +98,10 @@ sudo apt install live-build debootstrap xorriso squashfs-tools \
 sudo ./build.sh
 ```
 
-El resultado queda en `../Deb4me-<versión>-amd64.iso` junto a `SHA256SUMS`.
-Para validar la configuración sin construir la ISO:
+`build.sh` configura el área `non-free-firmware` de Debian 13 para incluir el
+firmware WiFi en la ISO. El resultado queda en `../Deb4me-<versión>-amd64.iso`
+junto a `Deb4me-<versión>-amd64.iso.sha256` (se audita automáticamente con
+`tests/revisar-iso.sh`). Para validar la configuración sin construir la ISO:
 
 ```sh
 ./tests/validar.sh
@@ -152,6 +150,7 @@ En un sistema donde Deb4me ya está instalado, el mismo script está disponible 
 ## Documentación
 
 - `docs/GUIA-DE-INICIO.md` — primeros 10 minutos.
+- `docs/WIFI.md` — diagnóstico WiFi en PC real, firmware, `rfkill` y conexión.
 - `docs/ATAJOS.md` — chuleta de atajos (fuente de datos de `atajos`).
 - `docs/CONFIGURACION.md` — configuración del sistema y del gestor.
 - `docs/ARQUITECTURA.md` — cómo se construye la ISO y cómo funcionan los perfiles.

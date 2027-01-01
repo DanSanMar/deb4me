@@ -10,6 +10,7 @@ DOC_DIR="${DEB4ME_DOC_DIR:-/usr/local/share/doc/deb4me}"
 
 listar() {
     printf '%s%s%s\t%s\n' "$ATAJO_ON" "GUIA-DE-INICIO.md" "$ATAJO_OFF" "Primeros 10 minutos en Deb4me"
+    printf '%s%s%s\t%s\n' "$ATAJO_ON" "WIFI.md" "$ATAJO_OFF" "WiFi: diagnóstico, firmware, rfkill y conexión"
     printf '%s%s%s\t%s\n' "$ATAJO_ON" "ATAJOS.md" "$ATAJO_OFF" "Chuleta de atajos (fuente de atajos)"
     printf '%s%s%s\t%s\n' "$ATAJO_ON" "CONFIGURACION.md" "$ATAJO_OFF" "Archivos, perfiles y gestores"
     printf '%s%s%s\t%s\n' "$ATAJO_ON" "ARQUITECTURA.md" "$ATAJO_OFF" "ISO, live-build y replicación"
@@ -37,7 +38,7 @@ main() {
         exec "$EDITOR" "$archivo"
     fi
     sel=$(listar | fzf --ansi --delimiter=$'\t' --with-nth=1 \
-        --reverse --height=12 --border=rounded --margin=1,0,0,0 \
+        --reverse --height=13 --border=rounded --margin=1,0,0,0 \
         --prompt='Guías > ' --header="$base" \
         --preview 'f=$(printf "%s" {1} | sed "s/\x1b\[[0-9;]*m//g"); cat "'"$base"'/"$f"' \
         --preview-window='right:55%:wrap' \

@@ -81,7 +81,7 @@
 ### Sistema y multimedia
 | Atajo | Acción |
 |---|---|
-| `Win + Shift + p` | Menú: `[b]` bloquear, `[s]` suspender, `[r]` reiniciar, `[p]` apagar, `[c]`onfigurar, `[a]` atajos, `[g]` guías, `[w]` bienvenida, `[f]ondo`, `[n]` red (`Enter`/`Esc` cancela) |
+| `Win + Shift + p` | Menú: `[b]` bloquear, `[s]` suspender, `[r]` reiniciar, `[p]` apagar, `[c]`onfigurar, `[a]` atajos, `[g]` guías, `[w]` bienvenida, `[f]ondo`, `[n]` red/WiFi (`deb4me-wifi`; `Enter`/`Esc` cancela) |
 | `Win + Shift + w` | Gestor de fondo de pantalla (`wallpaper`, selector fzf) |
 | `Win + Shift + c` | Recargar config de i3 |
 | `Win + Shift + r` | Reiniciar i3 en caliente |
@@ -114,6 +114,7 @@
 | `z <texto>` / `zi` | zoxide: saltar a carpetas frecuentes |
 | `reload` | Recargar `~/.zshrc` |
 | `wp` | Alias de `wallpaper`: abre el selector de fondo de pantalla |
+| `deb4me-wifi` | Conexión y diagnóstico WiFi (rfkill, firmware, redes, nmtui) |
 | `t` | Abrir o reenganchar sesión `main` de tmux |
 | `ta` / `tn` / `tl` / `tk` | Adjuntar / crear / listar / matar sesión de tmux |
 | `Ctrl + r` | Historial inverso (interactivo si se activa fzf, ver `CONFIGURACION.md`) |

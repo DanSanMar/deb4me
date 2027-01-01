@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# deb4me-config-instalacion — Configuración guiada tras instalar Deb4me
-# Pasos: idioma/teclado, red/WiFi, STK, atajos+alias, gestor de archivos
+# deb4me-config-instalacion — Configuración guiada de Deb4me (live o instalado)
+# Pasos: idioma/teclado, red/WiFi, atajos+alias, gestor de archivos
 # (Thunar, PCManFM o ranger), navegador (Firefox ESR o qutebrowser) y
 # fondos de pantalla (galería Deb4me + imágenes propias con `wp`).
-# Al terminar crea ~/.config/deb4me/configurado.
+# En un sistema instalado al terminar crea ~/.config/deb4me/configurado.
+# En modo live los cambios se pierden al reiniciar salvo persistencia USB.
 #
 # Uso: deb4me-config-instalacion [--marcar|--estado|--help]
 
@@ -232,111 +233,22 @@ paso_idioma_teclado() {
 
 # ---------- 2. Red / WiFi ----------
 
-hay_internet() {
-    ping -c 1 -W 2 1.1.1.1 >/dev/null 2>&1 || getent hosts deb.debian.org >/dev/null 2>&1
-}
-
 paso_red() {
     limpiar
-    printf '%s=== Configurar red / WiFi ===%s\n\n' "$TITULO_ON" "$TITULO_OFF"
-    if ! command -v nmcli >/dev/null 2>&1; then
-        error 'nmcli (NetworkManager) no está instalado.'
-        printf 'Puedes intentar conectar por texto con: nmtui\n'
-        pausa
+    if command -v deb4me-wifi >/dev/null 2>&1; then
+        deb4me-wifi
         return 0
     fi
-
-    como_root systemctl start NetworkManager 2>/dev/null || true
-    sleep 1
-    printf 'Estado actual de la red:\n'
-    nmcli -f DEVICE,TYPE,STATE,CONNECTION dev status 2>/dev/null || true
-
-    if hay_internet; then
-        printf '\nYa hay conexión a Internet.\n'
-        printf '¿Configurar WiFi de todos modos? [s/N]: '
-        local resp
-        read -r resp || true
-        case "$resp" in
-            s|S) ;;
-            *) pausa; return 0 ;;
-        esac
-    fi
-
-    local wifi_dev eth_dev redes sel ssid clave n intento
-    wifi_dev="$(nmcli -t -f DEVICE,TYPE dev 2>/dev/null | awk -F: '$2=="wifi"{print $1; exit}')"
-
-    if [ -z "$wifi_dev" ]; then
-        printf 'No se detecta interfaz WiFi. Intentando conexión por cable (Ethernet)...\n'
-        while read -r eth_dev; do
-            [ -n "$eth_dev" ] && nmcli device connect "$eth_dev" >/dev/null 2>&1 || true
-        done < <(nmcli -t -f DEVICE,TYPE dev 2>/dev/null | awk -F: '$2=="ethernet"{print $1}')
-        sleep 2
-        if hay_internet; then
-            aviso 'Conexión por cable establecida y verificada.'
-        else
-            error 'Sin conexión a Internet. Conecta un cable o un adaptador WiFi.'
-        fi
+    error 'No encuentro deb4me-wifi (herramienta de red de Deb4me).'
+    if command -v nmtui >/dev/null 2>&1; then
+        printf 'Puedes conectar con la interfaz de texto: nmtui\n'
+        printf 'Pulsa Enter para abrir nmtui o Ctrl+C para cancelar: '
+        read -r _ || return 0
+        nmtui
+    else
+        printf 'Instala network-manager/net-tools o revisa la guía ~/WIFI.md.\n'
         pausa
-        return 0
     fi
-
-    printf 'Interfaz WiFi: %s\n' "$wifi_dev"
-    nmcli radio wifi on >/dev/null 2>&1 || true
-    redes=""
-    for intento in 1 2 3; do
-        printf 'Buscando redes WiFi...\n'
-        nmcli dev wifi rescan ifname "$wifi_dev" >/dev/null 2>&1 || true
-        sleep 2
-        redes="$(nmcli -t -f IN-USE,SSID,SIGNAL,SECURITY dev wifi list ifname "$wifi_dev" 2>/dev/null \
-            | awk -F: 'NF>=4 && $2!="" {printf "%s%s │ %s%% │ %s\n", ($1=="*"?"* ":"  "), $2, $3, ($4=="--"||$4==""?"abierta":$4)}' \
-            | sort -u)"
-        [ -n "$redes" ] && break
-    done
-    if [ -z "$redes" ]; then
-        error 'No se han encontrado redes WiFi.'
-        printf 'Puedes usar la interfaz de texto: nmtui\n'
-        pausa
-        return 0
-    fi
-
-    if command -v fzf >/dev/null 2>&1; then
-        sel="$(printf '%s\n' "$redes" | fzf --ansi --reverse --height='60%' --border=rounded \
-            --prompt='WiFi > ' --header='Elige red · Esc: cancelar' \
-            --color="$FZF_COLORES" --no-multi)" || { aviso 'Cancelado.'; pausa; return 0; }
-    else
-        printf '%s\n' "$redes" | nl -ba
-        printf 'Número de red: '
-        read -r n || true
-        sel="$(printf '%s\n' "$redes" | sed -n "${n}p")"
-    fi
-    [ -n "$sel" ] || { aviso 'No se eligió ninguna red.'; pausa; return 0; }
-
-    ssid="$(printf '%s' "$sel" | cut -d'│' -f1 | sed -E 's/^[*[:space:]]+ //; s/^[*[:space:]]+//; s/[[:space:]]+$//')"
-    [ -n "$ssid" ] || { error 'No se pudo leer el nombre de la red.'; pausa; return 0; }
-
-    if printf '%s' "$sel" | grep -q 'abierta'; then
-        clave=""
-    else
-        printf "Contraseña de '%s' (no se muestra): " "$ssid"
-        read -rs clave || true
-        printf '\n'
-    fi
-
-    printf 'Conectando a %s...\n' "$ssid"
-    if [ -n "$clave" ]; then
-        como_root nmcli dev wifi connect "$ssid" password "$clave" ifname "$wifi_dev" \
-            || error 'No se pudo conectar. Revisa la contraseña.'
-    else
-        como_root nmcli dev wifi connect "$ssid" ifname "$wifi_dev" \
-            || error 'No se pudo conectar.'
-    fi
-    sleep 2
-    if hay_internet; then
-        aviso "Conectado a $ssid con Internet."
-    else
-        error 'Conectado a la red pero sin respuesta a Internet; revisa la contraseña o el router.'
-    fi
-    pausa
 }
 
 # ---------- 3. STK ----------
@@ -403,13 +315,17 @@ paso_atajos() {
     fi
 
     mkdir -p "$HOME/bin" "$HOME/.config/atajos"
-    if install -m 755 "$ATAJOS_SRC" "$HOME/bin/atajos"; then
-        aviso 'Script de atajos instalado en ~/bin/atajos.'
-    else
-        error 'No se pudo copiar el script a ~/bin/atajos.'
-    fi
-    if [ ! -x /usr/local/bin/atajos ]; then
+    # Un solo binario canónico del sistema; ~/bin/atajos es solo un enlace.
+    if [ ! -x /usr/local/bin/atajos ] && [ -f "$ATAJOS_SRC" ]; then
         como_root install -m 755 "$ATAJOS_SRC" /usr/local/bin/atajos 2>/dev/null || true
+    fi
+    if [ -x /usr/local/bin/atajos ]; then
+        ln -sfn /usr/local/bin/atajos "$HOME/bin/atajos" \
+            && aviso 'Enlace ~/bin/atajos -> /usr/local/bin/atajos actualizado.'
+    elif install -m 755 "$ATAJOS_SRC" "$HOME/bin/atajos"; then
+        error 'No se pudo instalar /usr/local/bin/atajos; se usó una copia local en ~/bin/atajos.'
+    else
+        error 'No se pudo instalar el gestor de atajos.'
     fi
 
     # Chuleta principal (no se sobrescribe si el usuario ya la editó)
@@ -436,13 +352,16 @@ paso_atajos() {
         aviso 'Creado ~/.config/atajos/custom.md para tus personalizaciones.'
     fi
 
-    # Alias en zsh y bash (idempotente)
-    local rc alias_line='alias atajos="$HOME/bin/atajos"'
+    # Unificar: quitar alias antiguos que apuntaban a copias locales.
+    # El comando canónico es /usr/local/bin/atajos (PATH incluye ~/bin).
+    local rc tmp_rc
     for rc in "$HOME/.zshrc" "$HOME/.bashrc"; do
         [ -f "$rc" ] || touch "$rc" 2>/dev/null || continue
-        if ! grep -q '^alias atajos=' "$rc" 2>/dev/null; then
-            printf '\n%s\n' "$alias_line" >> "$rc"
-            aviso "Alias 'atajos' añadido a ${rc##*/}."
+        if grep -q '^alias atajos=' "$rc" 2>/dev/null; then
+            tmp_rc="$(mktemp "${TMPDIR:-/tmp}/atajos-rc.XXXXXX")" || continue
+            grep -v '^alias atajos=' "$rc" > "$tmp_rc" && mv "$tmp_rc" "$rc" \
+                && aviso "Alias antiguo de atajos eliminado de ${rc##*/}."
+            rm -f "$tmp_rc" 2>/dev/null || true
         fi
     done
     asegurar_alias_wp
@@ -452,7 +371,7 @@ paso_atajos() {
     else
         error 'micro no está instalado; faltan paquetes del perfil.'
     fi
-    aviso 'Atajos listos: ejecuta "atajos" o "~/bin/atajos".'
+    aviso 'Atajos listos: comando del sistema "atajos" (enlace en ~/bin/atajos).'
     pausa
 }
 
@@ -660,39 +579,37 @@ menu_principal() {
     while true; do
         limpiar
         printf '%sDeb4me — Configuración inicial%s\n' "$TITULO_ON" "$TITULO_OFF"
-        printf '\nConfigura tu sistema recién instalado paso a paso.\n\n'
+        printf '\nAjusta tu sistema Deb4me en vivo (con persistencia USB los cambios se conservan).\n\n'
         menu="$(cat <<EOF
-1. ${ATAJO_ON}Idioma y teclado${ATAJO_OFF} · es/en/fr/de/pt u otro · persiste en /etc/default
-2. ${ATAJO_ON}Red / WiFi${ATAJO_OFF} · nmcli + fzf (o nmtui)
-3. ${ATAJO_ON}Instalar / copiar STK${ATAJO_OFF} · ~/STK y variables de entorno
-4. ${ATAJO_ON}Atajos y alias${ATAJO_OFF} · ~/bin/atajos, ATAJOS.md y custom.md
-5. ${ATAJO_ON}Gestor de archivos${ATAJO_OFF} · Thunar, PCManFM o ranger
-6. ${ATAJO_ON}Navegador${ATAJO_OFF} · Firefox ESR o qutebrowser
-7. ${ATAJO_ON}Fondos de pantalla${ATAJO_OFF} · pack Deb4me, imágenes propias y selector wp
-8. ${ATAJO_ON}Terminar y salir${ATAJO_OFF} · marca el sistema como configurado
+1. ${ATAJO_ON}Idioma y teclado${ATAJO_OFF} · es/en/fr/de/pt u otro
+2. ${ATAJO_ON}Red / WiFi${ATAJO_OFF} · deb4me-wifi (diagnóstico, firmware y conexión)
+3. ${ATAJO_ON}Atajos${ATAJO_OFF} · comando del sistema atajos, ATAJOS.md y custom.md
+4. ${ATAJO_ON}Gestor de archivos${ATAJO_OFF} · Thunar, PCManFM o ranger
+5. ${ATAJO_ON}Navegador${ATAJO_OFF} · Firefox ESR o qutebrowser
+6. ${ATAJO_ON}Fondos de pantalla${ATAJO_OFF} · pack Deb4me, imágenes propias y selector wp
+7. ${ATAJO_ON}Terminar y salir${ATAJO_OFF} · marca la configuración como completada
 EOF
 )"
         if command -v fzf >/dev/null 2>&1; then
             sel="$(printf '%s\n' "$menu" | fzf --ansi --reverse --height='80%' --border=rounded \
                 --margin=1,0,0,0 --prompt='Configuración > ' \
-                --header='Primera configuración de Deb4me · Esc: salir' \
+                --header='Configuración de Deb4me · Esc: salir' \
                 --color="$FZF_COLORES" --no-multi 2>/dev/null)" || return 0
         else
             printf '%s\n\n' "$menu"
-            printf 'Elige una opción [1-8]: '
+            printf 'Elige una opción [1-7]: '
             read -r sel || return 0
         fi
         case "${sel%%.*}" in
             1) paso_idioma_teclado ;;
             2) paso_red ;;
-            3) paso_stk ;;
-            4) paso_atajos ;;
-            5) paso_gestor_archivos ;;
-            6) paso_navegador ;;
-            7) paso_wallpapers ;;
-            8)
+            3) paso_atajos ;;
+            4) paso_gestor_archivos ;;
+            5) paso_navegador ;;
+            6) paso_wallpapers ;;
+            7)
                 marcar_configurado
-                aviso 'Configuración terminada. Ya tienes un sistema Deb4me funcional.'
+                aviso 'Configuración terminada.'
                 return 0
                 ;;
             *) aviso 'Opción no válida.'; pausa ;;

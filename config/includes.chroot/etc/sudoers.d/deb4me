@@ -1,5 +1,5 @@
-# Deb4me (ISO viva): el usuario live puede administrar sin contraseña.
-# El sistema instalado usa /etc/sudoers.d/deb4me generado por deb4me-instalar
-# con el usuario elegido y contraseña normal.
+# Deb4me (ISO viva): el usuario live "deb4me" puede administrar sin contraseña
+# dentro de la sesión viva (sin disco de sistema instalado). No se usa en
+# instalaciones de Debian hechas con el instalador oficial.
 deb4me ALL=(ALL) NOPASSWD: ALL
 Defaults secure_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"

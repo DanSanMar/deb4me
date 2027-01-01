@@ -21,7 +21,7 @@ exec --no-startup-id wallpaper --restore
 # Barra de estado: base (i3bar+i3status), i3blocks o polybar como extra visual
 exec --no-startup-id deb4me-barra auto
 
-# Red sin applet: usa nmcli / nmtui (Win+Shift+p → [n])
+# Red sin applet: deb4me-wifi / nmcli / nmtui (Win+Shift+p → [n])
 # Volumen con PulseAudio (pactl); en el perfil mínimo se usa amixer
 set $refresh_i3status killall -SIGUSR1 i3status
 bindsym XF86AudioRaiseVolume exec --no-startup-id pactl set-sink-volume @DEFAULT_SINK@ +10% && $refresh_i3status
@@ -202,7 +202,7 @@ mode "$mode_system" {
     bindsym g exec --no-startup-id deb4me-guias, mode "default"
     bindsym w exec --no-startup-id bienvenida --force, mode "default"
     bindsym f exec --no-startup-id i3-sensible-terminal -e wallpaper, mode "default"
-    bindsym n exec --no-startup-id i3-sensible-terminal -e nmtui, mode "default"
+    bindsym n exec --no-startup-id i3-sensible-terminal -e deb4me-wifi, mode "default"
     bindsym Return mode "default"
     bindsym Escape mode "default"
 }

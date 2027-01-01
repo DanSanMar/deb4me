@@ -84,6 +84,8 @@ FLAGS=(
     --security true
     --backports false
     --apt-indices true
+    # Los firmware WiFi están en non-free-firmware (Debian 12+)
+    --archive-areas "main non-free-firmware"
     --mirror-bootstrap http://deb.debian.org/debian
     --mirror-chroot http://deb.debian.org/debian
     --mirror-chroot-security http://security.debian.org/debian-security
@@ -104,11 +106,13 @@ cp -a "$REPO/config/includes.chroot/." "$BUILD_DIR/config/includes.chroot/"
 
 # Precargar /etc/skel antes de que live-config cree al usuario deb4me;
 # el hook 1160-deb4me sobrescribe la configuración con el perfil elegido.
+# Se precarga el perfil MINIMO (por defecto de la ISO) para coherencia.
 mkdir -p "$BUILD_DIR/config/includes.chroot/etc/skel/bin"
 cp -a "$REPO/perfiles/common/etc/skel/." "$BUILD_DIR/config/includes.chroot/etc/skel/"
-cp -a "$REPO/perfiles/estandar/etc/skel/." "$BUILD_DIR/config/includes.chroot/etc/skel/"
+cp -a "$REPO/perfiles/minimo/etc/skel/." "$BUILD_DIR/config/includes.chroot/etc/skel/"
 # Accesos visibles en el home del usuario live (además de los dotfiles)
-install -m 755 "$REPO/herramientas/atajos" \
+# atajos queda unificado: ~/bin/atajos es un enlace al binario del sistema.
+ln -sfn /usr/local/bin/atajos \
     "$BUILD_DIR/config/includes.chroot/etc/skel/bin/atajos"
 install -m 755 "$REPO/herramientas/stk" \
     "$BUILD_DIR/config/includes.chroot/etc/skel/bin/stk"
@@ -116,10 +120,13 @@ install -m 755 "$REPO/herramientas/deb4me-config-instalacion" \
     "$BUILD_DIR/config/includes.chroot/etc/skel/bin/deb4me-config-instalacion"
 install -m 644 "$REPO/docs/GUIA-DE-INICIO.md" \
     "$BUILD_DIR/config/includes.chroot/etc/skel/GUIA-DE-INICIO.md"
+install -m 644 "$REPO/docs/WIFI.md" \
+    "$BUILD_DIR/config/includes.chroot/etc/skel/WIFI.md"
 
 DEST="$BUILD_DIR/config/includes.chroot/usr/local/share/deb4me"
 mkdir -p "$DEST"
 cp -a "$REPO/perfiles" "$REPO/herramientas" "$REPO/docs" "$REPO/config" "$DEST/"
+[ -d "$REPO/paquetes-sistema" ] && cp -a "$REPO/paquetes-sistema" "$DEST/"
 cp -a "$REPO/vendor/stk" "$DEST/stk"
 cp -a "$REPO/VERSION" "$REPO/README.md" "$DEST/"
 
@@ -159,7 +166,18 @@ ISO="$(find "$BUILD_DIR" -maxdepth 1 -name '*.iso' -type f | head -1 || true)"
 mkdir -p "$OUT_DIR"
 DESTINO="$OUT_DIR/Deb4me-$VERSION-amd64.iso"
 mv -f "$ISO" "$DESTINO"
-(cd "$OUT_DIR" && sha256sum "$(basename "$DESTINO")" > SHA256SUMS)
+SUMA="$DESTINO.sha256"
+(cd "$OUT_DIR" && sha256sum "$(basename "$DESTINO")" > "$SUMA")
+
+printf '[deb4me] Auditando ISO...\n'
+if [ -f "$REPO/tests/revisar-iso.sh" ]; then
+    bash "$REPO/tests/revisar-iso.sh" "$DESTINO" || {
+        printf '[deb4me] ERROR: la ISO no pasó la auditoría de privacidad/estructura.\n' >&2
+        exit 1
+    }
+else
+    printf '[deb4me] AVISO: falta tests/revisar-iso.sh (se omite auditoría automática).\n' >&2
+fi
 
 printf '[deb4me] Listo: %s\n' "$DESTINO"
-cat "$OUT_DIR/SHA256SUMS"
+cat "$SUMA"

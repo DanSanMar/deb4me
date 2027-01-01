@@ -29,7 +29,20 @@ if command -v x-www-browser >/dev/null 2>&1; then
     exec x-www-browser "$@"
 fi
 
-printf '[deb4me] No hay ningún navegador instalado.\n' >&2
-printf 'Instala Firefox ESR o qutebrowser desde deb4me-config-instalacion o:\n' >&2
-printf '  sudo apt install firefox-esr\n  sudo apt install qutebrowser\n' >&2
+# Sin navegador gráfico: intenta w3m en terminal; si no, muestra aviso visible.
+if command -v w3m >/dev/null 2>&1; then
+    term="$(command -v x-terminal-emulator 2>/dev/null || command -v xterm 2>/dev/null || true)"
+    if [ -n "$term" ]; then
+        exec "$term" -e w3m https://duckduckgo.com
+    fi
+fi
+
+msg="[deb4me] No hay navegador instalado.
+Instala uno con conexión a Internet:
+  sudo apt install firefox-esr
+  sudo apt install qutebrowser"
+printf '%s\n' "$msg" >&2
+if command -v xterm >/dev/null 2>&1 && [ -n "${DISPLAY:-}" ]; then
+    exec xterm -hold -T "Deb4me navegador" -e printf '%s\n\n(Pulsa Enter para cerrar)' "$msg"
+fi
 exit 1

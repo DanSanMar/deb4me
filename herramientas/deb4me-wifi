@@ -1,0 +1,568 @@
+#!/usr/bin/env bash
+# deb4me-wifi — diagnóstico y conexión WiFi de Deb4me sin applet ni ratón
+# Uso: deb4me-wifi [--estado|--diagnostico|--activar|--listar|--conectar [SSID]|--ayuda]
+# No guarda contraseñas en logs ni las muestra en pantalla.
+
+unset NO_COLOR
+TITULO_ON="$(printf '\033[1;36m')"
+TITULO_OFF="$(printf '\033[0m')"
+ATAJO_ON="$(printf '\033[1;93m')"
+ATAJO_OFF="$(printf '\033[0m')"
+ERROR_ON="$(printf '\033[1;31m')"
+ERROR_OFF="$(printf '\033[0m')"
+FZF_COLORES="${FZF_COLORES:-border:#ff5555,pointer:#92ff92,header:#5fb2ff,label:#5fb2ff,prompt:#5fb2ff,marker:#92ff92,fg+:-1:bold,bg+:236,hl:-1:underline,hl+:-1:bold:underline}"
+LOG_WIFI="${XDG_STATE_HOME:-$HOME/.local/state}/deb4me/wifi.log"
+mkdir -p "${LOG_WIFI%/*}" 2>/dev/null || true
+
+SUDO="$( [ "$(id -u)" -eq 0 ] && printf '' || printf 'sudo' )"
+
+registrar() {
+    printf '[%s] %s\n' "$(date '+%F %T')" "$*" >> "$LOG_WIFI" 2>/dev/null || true
+}
+aviso() { printf '%s[deb4me-wifi]%s %s\n' "$TITULO_ON" "$TITULO_OFF" "$*"; registrar "INFO: $*"; }
+error() { printf '%s[deb4me-wifi]%s %s\n' "$ERROR_ON" "$ERROR_OFF" "$*" >&2; registrar "ERROR: $*"; }
+pausa() { printf '\nPulsa Enter para continuar...'; read -r _ || true; }
+limpiar() { clear 2>/dev/null || true; }
+
+como_root() {
+    if [ "$(id -u)" -eq 0 ]; then
+        "$@"
+    elif command -v sudo >/dev/null 2>&1; then
+        sudo "$@"
+    else
+        error 'Se necesita root o sudo para esta acción.'
+        return 1
+    fi
+}
+
+tiene_nmcli() { command -v nmcli >/dev/null 2>&1; }
+
+wifi_ifaces() {
+    local d n
+    {
+        for d in /sys/class/net/*; do
+            [ -e "$d" ] || continue
+            n="${d##*/}"
+            if [ -d "$d/wireless" ] || [ -e "$d/phy80211" ]; then
+                printf '%s\n' "$n"
+            fi
+        done
+        if tiene_nmcli; then
+            nmcli -t -f DEVICE,TYPE dev 2>/dev/null | awk -F: '$2=="wifi" && $1!="" {print $1}'
+        fi
+    } | sort -u
+}
+
+primer_iface() {
+    local lista
+    lista="$(wifi_ifaces)"
+    [ -n "$lista" ] || return 1
+    printf '%s\n' "${lista%%$'\n'*}"
+}
+
+hay_rfkill_bloqueado() {
+    command -v rfkill >/dev/null 2>&1 || return 1
+    rfkill list 2>/dev/null | grep -qE 'Soft blocked: yes|Hard blocked: yes'
+}
+
+hay_radio_nm_apagada() {
+    tiene_nmcli || return 1
+    [ "$(nmcli radio wifi 2>/dev/null | head -1)" = "disabled" ]
+}
+
+hardware_wifi_presente() {
+    if command -v lspci >/dev/null 2>&1; then
+        lspci -nnk 2>/dev/null | grep -qiE 'network controller|ethernet controller.*wireless|wireless' && return 0
+    fi
+    if command -v lsusb >/dev/null 2>&1; then
+        lsusb 2>/dev/null | grep -qiE 'wireless|wlan|wifi|802\.11' && return 0
+    fi
+    return 1
+}
+
+mensajes_firmware() {
+    local salida
+    if command -v dmesg >/dev/null 2>&1; then
+        salida="$(dmesg 2>/dev/null | grep -iE 'firmware|iwlwifi|rtw|rtl8|ath[0-9]|ath1|brcm|bcma|mt76|mt7|wl18|libertas|cfg80211' | tail -40 || true)"
+        if [ -n "$salida" ]; then
+            printf '%s\n' "$salida"
+            return 0
+        fi
+    fi
+    if command -v journalctl >/dev/null 2>&1; then
+        salida="$(journalctl -k -b --no-pager 2>/dev/null | grep -iE 'firmware|iwlwifi|rtw|rtl8|ath[0-9]|ath1|brcm|bcma|mt76|mt7|wl18|libertas|cfg80211' | tail -40 || true)"
+        if [ -n "$salida" ]; then
+            printf '%s\n' "$salida"
+            return 0
+        fi
+    fi
+    printf 'No se pudieron leer los mensajes del kernel (puede requerir sudo: sudo dmesg | grep -i firmware).\n'
+}
+
+estado_resumen() {
+    local activo ifaces rfkill_txt radio_txt conexion
+    if tiene_nmcli; then
+        activo="$(systemctl is-active NetworkManager 2>/dev/null || true)"
+        [ -n "$activo" ] || activo="desconocido"
+        radio_txt="$(nmcli radio wifi 2>/dev/null | head -1 || true)"
+    else
+        activo="no instalado"
+        radio_txt="desconocido"
+    fi
+    if command -v rfkill >/dev/null 2>&1; then
+        if hay_rfkill_bloqueado; then
+            rfkill_txt="BLOQUEADO (revisa rfkill list; usa: sudo rfkill unblock all)"
+        else
+            rfkill_txt="sin bloqueos"
+        fi
+    else
+        rfkill_txt="rfkill no instalado"
+    fi
+    ifaces="$(wifi_ifaces)"
+    printf 'NetworkManager: %s\n' "$activo"
+    printf 'Radio WiFi:     %s\n' "${radio_txt:-desconocido}"
+    printf 'rfkill:         %s\n' "$rfkill_txt"
+    if [ -n "$ifaces" ]; then
+        printf 'Interfaces WiFi: %s\n' "$(printf '%s' "$ifaces" | tr '\n' ' ')"
+        if tiene_nmcli; then
+            conexion="$(nmcli -t -f DEVICE,TYPE,STATE,CONNECTION dev status 2>/dev/null | awk -F: '$2=="wifi" {printf "%s=%s%s ", $1, $3, ($4!=""?"("$4")":"")}')"
+            [ -n "$conexion" ] && printf 'Estado:          %s\n' "$conexion"
+        fi
+    else
+        printf 'Interfaces WiFi: ninguna detectada\n'
+    fi
+}
+
+diagnostico() {
+    local ifaces codigo=0
+    printf '%s=== Diagnóstico WiFi / red ===%s\n\n' "$TITULO_ON" "$TITULO_OFF"
+    estado_resumen
+    printf '\n--- NetworkManager ---\n'
+    if tiene_nmcli; then
+        nmcli --version 2>/dev/null || true
+        nmcli -f DEVICE,TYPE,STATE,CONNECTION dev status 2>/dev/null || true
+    else
+        printf 'nmcli no está instalado (paquete network-manager).\n'
+        codigo=1
+    fi
+    printf '\n--- rfkill ---\n'
+    if command -v rfkill >/dev/null 2>&1; then
+        rfkill list 2>/dev/null || printf 'rfkill no devolvió dispositivos.\n'
+    else
+        printf 'rfkill no está instalado.\n'
+    fi
+    printf '\n--- iw dev ---\n'
+    if command -v iw >/dev/null 2>&1; then
+        iw dev 2>/dev/null | sed -n '1,60p' || true
+    else
+        printf 'iw no está instalado.\n'
+    fi
+    printf '\n--- Interfaces de red ---\n'
+    if command -v ip >/dev/null 2>&1; then
+        ip -brief link 2>/dev/null || true
+    else
+        cat /proc/net/dev 2>/dev/null || true
+    fi
+    printf '\n--- Hardware WiFi detectado (lspci/lsusb) ---\n'
+    if command -v lspci >/dev/null 2>&1; then
+        local hw_lspci
+        hw_lspci="$(lspci -nnk 2>/dev/null | awk '
+            /^[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F]\.[0-9a-fA-F]/ {
+                if (mostrar) print bloque;
+                bloque=$0;
+                mostrar=($0 ~ /Network controller|Wireless/);
+                next;
+            }
+            { if (mostrar) bloque=bloque "\n" $0; }
+            END { if (mostrar) print bloque; }')"
+        if [ -n "$hw_lspci" ]; then
+            printf '%s\n' "$hw_lspci"
+        else
+            printf 'lspci no muestra controladora WiFi.\n'
+        fi
+    else
+        printf 'lspci no está instalado.\n'
+    fi
+    if command -v lsusb >/dev/null 2>&1; then
+        lsusb 2>/dev/null | grep -iE 'wireless|wlan|wifi|802\.11' || printf 'lsusb no muestra adaptadores WiFi USB.\n'
+    else
+        printf 'lsusb no está instalado.\n'
+    fi
+    printf '\n--- Módulos WiFi cargados ---\n'
+    awk '$1 ~ /^(iwlwifi|iwlwifi_|ath|ath9k|ath10k|ath11k|ath12k|rtw|rtl8|mt76|mt7|brcm|brcmfmac|brcmsmac|bcma|mac80211|cfg80211|wl18xx|libertas|zd1211rw)/ {print $1}' /proc/modules 2>/dev/null | sort -u | tr '\n' ' ' || true
+    printf '\n'
+    printf '\n--- Mensajes de firmware / driver ---\n'
+    mensajes_firmware
+    printf '\n--- Firmware visible en el sistema ---\n'
+    if [ -d /lib/firmware ] || [ -d /usr/lib/firmware ]; then
+        local dir fw_dir fw_total fw_n
+        for dir in /lib/firmware /usr/lib/firmware; do
+            [ -d "$dir" ] || continue
+            fw_dir="$(readlink -f "$dir" 2>/dev/null || printf '%s' "$dir")"
+            printf '  %s:\n' "$fw_dir"
+            fw_total=0
+            for f in iwlwifi realtek rtlwifi ath10k ath11k ath12k brcm mediatek mt76 libertas ti-connectivity; do
+                if [ -d "$fw_dir/$f" ]; then
+                    printf '    %s/\n' "$f"
+                    fw_total=$((fw_total + 1))
+                fi
+            done
+            fw_n="$(find "$fw_dir" -maxdepth 1 -type f -name 'iwlwifi-*.ucode' 2>/dev/null | wc -l | tr -d '[:space:]')"
+            if [ "${fw_n:-0}" -gt 0 ]; then
+                printf '    iwlwifi (%s archivos .ucode)\n' "$fw_n"
+                fw_total=$((fw_total + 1))
+            fi
+            [ "$fw_total" -gt 0 ] || printf '    (sin firmware WiFi conocido)\n'
+        done
+    else
+        printf 'No existe /lib/firmware.\n'
+    fi
+    printf '\n--- Valoración ---\n'
+    ifaces="$(wifi_ifaces)"
+    if [ -n "$ifaces" ]; then
+        printf 'Hay interfaz WiFi: %s\n' "$(printf '%s' "$ifaces" | tr '\n' ' ')"
+    elif hardware_wifi_presente; then
+        printf 'Se detecta hardware WiFi, pero NO hay interfaz de red.\n'
+        printf 'Causa habitual: falta firmware o el driver no se cargó.\n'
+    else
+        printf 'No se detecta ni interfaz ni hardware WiFi.\n'
+    fi
+    if hay_rfkill_bloqueado; then
+        printf 'El WiFi está bloqueado por rfkill: ejecuta sudo rfkill unblock all.\n'
+        codigo=1
+    fi
+    if hay_radio_nm_apagada; then
+        printf 'La radio WiFi de NetworkManager está apagada: ejecuta sudo nmcli radio wifi on.\n'
+        codigo=1
+    fi
+    if [ -z "$ifaces" ] && hardware_wifi_presente; then
+        printf 'En la ISO el firmware WiFi ya viene incluido. En una Debian replicada con\n'
+        printf 'fuentes non-free-firmware instala: firmware-iwlwifi firmware-realtek\n'
+        printf 'firmware-atheros firmware-brcm80211 firmware-mediatek firmware-libertas.\n'
+        printf 'Después reinicia y revisa: sudo dmesg | grep -i firmware\n'
+        codigo=1
+    fi
+    if [ -n "$ifaces" ] && ! tiene_nmcli; then
+        printf 'Instala network-manager (nmcli) para conectar de forma sencilla.\n'
+        codigo=1
+    fi
+    printf '\nMás ayuda: micro /usr/local/share/doc/deb4me/WIFI.md (o ~/WIFI.md)\n'
+    return "$codigo"
+}
+
+activar_radio() {
+    local dev ifaces
+    if ! tiene_nmcli; then
+        error 'No está instalado NetworkManager (nmcli).'
+        return 1
+    fi
+    aviso 'Activando NetworkManager, rfkill y la radio WiFi...'
+    como_root systemctl enable --now NetworkManager 2>/dev/null || como_root systemctl start NetworkManager 2>/dev/null || true
+    if command -v rfkill >/dev/null 2>&1; then
+        como_root rfkill unblock all 2>/dev/null || true
+    else
+        printf 'Aviso: rfkill no está instalado; no puedo desbloquear por software.\n'
+    fi
+    como_root nmcli radio wifi on 2>/dev/null || nmcli radio wifi on 2>/dev/null || true
+    ifaces="$(wifi_ifaces)"
+    for dev in $ifaces; do
+        como_root nmcli device set "$dev" managed yes 2>/dev/null || true
+    done
+    if hay_rfkill_bloqueado; then
+        error 'El WiFi sigue bloqueado (puede ser un interruptor físico/BIOS: Hard blocked).'
+        return 1
+    fi
+    if hay_radio_nm_apagada; then
+        error 'No se pudo encender la radio WiFi de NetworkManager.'
+        return 1
+    fi
+    aviso 'Radio WiFi activada.'
+    return 0
+}
+
+listar_redes() {
+    local dev
+    dev="${1:-$(primer_iface || true)}"
+    [ -n "$dev" ] || return 1
+    tiene_nmcli || return 1
+    nmcli dev wifi rescan ifname "$dev" >/dev/null 2>&1 || true
+    sleep 2
+    nmcli -t -f IN-USE,SSID,SIGNAL,SECURITY dev wifi list ifname "$dev" 2>/dev/null \
+        | sed 's/\\:/\x1f/g' \
+        | awk -F: 'NF>=4 && $2!="" {
+            ssid=$2; gsub(/\x1f/,":",ssid);
+            sec=$4; if (sec=="" || sec=="--") sec="abierta";
+            sig=$3+0;
+            if (!(ssid in mejor) || sig > mejor[ssid]) {
+                mejor[ssid]=sig; uso[ssid]=$1; seguridad[ssid]=sec;
+            }
+        }
+        END {
+            for (ssid in mejor) {
+                printf "%s\t%s\t%d\t%s\n", (uso[ssid]=="*"?"*":" "), ssid, mejor[ssid], seguridad[ssid];
+            }
+        }' \
+        | sort -t$'\t' -k3,3nr
+}
+
+seleccionar_red() {
+    local dev="$1" redes sel
+    redes="$(listar_redes "$dev" || true)"
+    if [ -z "$redes" ]; then
+        printf 'No se han encontrado redes WiFi visibles.\n'
+        printf 'Puede ser una red oculta: escribe su nombre (SSID) manualmente.\n'
+        printf 'SSID (vacío para cancelar): '
+        read -r sel || true
+        [ -n "$sel" ] && printf '%s\n' "$sel"
+        return 0
+    fi
+    local menu
+    menu="$(printf '%s\n' "$redes" | awk -F'\t' '{
+        icono=($1=="*"?"* ":"  ");
+        printf "%s%s%s │ %s%% │ %s\n", icono, "\033[1;93m", $2, $3, ($4=="abierta"?"abierta":$4) "\033[0m";
+    }')"
+    if command -v fzf >/dev/null 2>&1; then
+        sel="$(printf '%s\n' "$menu" \
+            | fzf --ansi --reverse --height='65%' --border=rounded \
+                --prompt='WiFi > ' \
+                --header='Elige red · escribe el nombre para red oculta · Esc: cancelar' \
+                --color="$FZF_COLORES" --no-multi --print-query 2>/dev/null)" || true
+        # --print-query devuelve la consulta en la primera línea y la selección en la segunda
+        local consulta seleccion
+        consulta="$(printf '%s\n' "$sel" | sed -n '1p')"
+        seleccion="$(printf '%s\n' "$sel" | sed -n '2p')"
+        if [ -n "$seleccion" ]; then
+            printf '%s\n' "$seleccion" | sed 's/\x1b\[[0-9;]*m//g' \
+                | sed -E 's/^[* ]+ //' | cut -d'│' -f1 | sed 's/[[:space:]]*$//'
+        elif [ -n "$consulta" ]; then
+            printf '%s\n' "$consulta"
+        else
+            return 1
+        fi
+    else
+        printf '%s\n' "$menu" | nl -ba
+        printf 'Número de red o SSID manual (vacío para cancelar): '
+        read -r sel || true
+        [ -n "$sel" ] || return 1
+        case "$sel" in
+            *[!0-9]*)
+                printf '%s\n' "$sel"
+                ;;
+            *)
+                printf '%s\n' "$redes" | sed -n "${sel}p" | cut -f2
+                ;;
+        esac
+    fi
+}
+
+verificar_conexion() {
+    local dev="$1" ssid="$2"
+    local estado
+    estado="$(nmcli -t -f GENERAL.STATE dev show "$dev" 2>/dev/null | cut -d: -f2- || true)"
+    printf '\nEstado de la conexión (%s):\n' "$dev"
+    nmcli -f DEVICE,TYPE,STATE,CONNECTION dev status 2>/dev/null || true
+    [ -n "$estado" ] && printf 'Estado del dispositivo: %s\n' "$estado"
+    if ping -c 2 -W 2 1.1.1.1 >/dev/null 2>&1 || ping -c 2 -W 2 8.8.8.8 >/dev/null 2>&1 \
+       || getent hosts deb.debian.org >/dev/null 2>&1; then
+        aviso "Conectado a '$ssid' y con acceso a Internet."
+        return 0
+    fi
+    error "Conectado a '$ssid' pero sin respuesta de Internet; revisa DNS/router o la contraseña."
+    printf 'Prueba: nmcli connection show "%s" · ping -c2 1.1.1.1 · cat /etc/resolv.conf\n' "$ssid"
+    return 1
+}
+
+conectar_red() {
+    local ssid_dado="${1:-}" dev ssid clave sec redes intento
+    if ! tiene_nmcli; then
+        error 'No está instalado NetworkManager (nmcli). Instala network-manager.'
+        return 1
+    fi
+    como_root systemctl start NetworkManager 2>/dev/null || true
+    sleep 1
+    dev="$(primer_iface || true)"
+    if [ -z "$dev" ]; then
+        error 'No se detecta ninguna interfaz WiFi en este equipo.'
+        diagnosticar_breve
+        return 1
+    fi
+    printf 'Interfaz WiFi: %s\n' "$dev"
+    if hay_rfkill_bloqueado || hay_radio_nm_apagada; then
+        printf 'El WiFi está desactivado o bloqueado. ¿Activarlo ahora? [S/n]: '
+        local resp
+        read -r resp || true
+        case "$resp" in
+            n|N) error 'WiFi bloqueado; no se puede conectar.'; return 1 ;;
+            *) activar_radio || return 1 ;;
+        esac
+        sleep 1
+    fi
+
+    ssid="$ssid_dado"
+    if [ -z "$ssid" ]; then
+        ssid="$(seleccionar_red "$dev" || true)"
+        [ -n "$ssid" ] || { aviso 'Cancelado.'; return 1; }
+    fi
+
+    # Seguridad conocida (si aparece en el escaneo)
+    sec="$(listar_redes "$dev" 2>/dev/null | awk -F'\t' -v s="$ssid" '$2==s {print $4; exit}')"
+    clave=""
+    if [ "$sec" = "abierta" ]; then
+        printf "La red '%s' parece abierta; se conectará sin contraseña.\n" "$ssid"
+    else
+        if [ -z "$sec" ]; then
+            printf "No se conoce la seguridad de '%s' (¿red oculta?). " "$ssid"
+            printf '¿Es abierta? [s/N]: '
+            read -r resp || true
+            case "$resp" in
+                s|S) sec="abierta" ;;
+            esac
+        fi
+        if [ "$sec" != "abierta" ]; then
+            printf "Contraseña de '%s' (no se muestra): " "$ssid"
+            read -rs clave || true
+            printf '\n'
+            if [ -z "$clave" ]; then
+                error 'Contraseña vacía; conexión cancelada.'
+                return 1
+            fi
+        fi
+    fi
+
+    printf "Conectando a '%s'...\n" "$ssid"
+    registrar "Conectando a SSID=${ssid} en ${dev}"
+    if [ -n "$clave" ]; then
+        if ! como_root nmcli dev wifi connect "$ssid" password "$clave" ifname "$dev"; then
+            error 'No se pudo conectar. Revisa la contraseña y que la red esté al alcance.'
+            printf 'Si la red es WPA2/WPA3 y sigue fallando, prueba: nmtui\n'
+            return 1
+        fi
+    else
+        if ! como_root nmcli dev wifi connect "$ssid" ifname "$dev"; then
+            error 'No se pudo conectar a la red.'
+            return 1
+        fi
+    fi
+    sleep 2
+    verificar_conexion "$dev" "$ssid"
+}
+
+diagnosticar_breve() {
+    local ifaces
+    ifaces="$(wifi_ifaces)"
+    if [ -z "$ifaces" ] && hardware_wifi_presente; then
+        printf 'Hay hardware WiFi, pero no hay interfaz: probablemente falte firmware o driver.\n'
+        printf 'Ejecuta: deb4me-wifi --diagnostico\n'
+        printf 'En la ISO el firmware ya está incluido; en Debian replicada instala\n'
+        printf 'firmware-iwlwifi firmware-realtek firmware-atheros firmware-brcm80211\n'
+        printf 'firmware-mediatek firmware-libertas (con fuentes non-free-firmware).\n'
+    else
+        printf 'Comprueba el adaptador con: ip link · lsusb · lspci -nnk | grep -i network\n'
+    fi
+}
+
+interactivo() {
+    limpiar
+    printf '%s=== Deb4me — Red y WiFi ===%s\n\n' "$TITULO_ON" "$TITULO_OFF"
+    estado_resumen
+    printf '\n'
+    local ifaces op
+    ifaces="$(wifi_ifaces)"
+    if [ -z "$ifaces" ]; then
+        error 'No se detecta ninguna interfaz WiFi.'
+        diagnosticar_breve
+        printf '\nPulsa Enter para ver el diagnóstico completo (recomendado)...'
+        read -r _ || true
+        diagnostico || true
+        pausa
+        return 0
+    fi
+    if hay_rfkill_bloqueado || hay_radio_nm_apagada; then
+        printf 'El WiFi está bloqueado o apagado. ¿Activarlo ahora? [S/n]: '
+        read -r op || true
+        case "$op" in
+            n|N) ;;
+            *)
+                if ! activar_radio; then
+                    pausa
+                    return 0
+                fi
+                ;;
+        esac
+    fi
+    printf '1) %sConectar a una red WiFi%s (lista o red oculta)\n' "$ATAJO_ON" "$ATAJO_OFF"
+    printf '2) %sVer diagnóstico completo%s (rfkill, firmware, driver, mensajes)\n' "$ATAJO_ON" "$ATAJO_OFF"
+    printf '3) %sActivar/desbloquear radio WiFi%s (rfkill + NetworkManager)\n' "$ATAJO_ON" "$ATAJO_OFF"
+    printf '4) %sAbrir nmtui%s (interfaz de texto de NetworkManager)\n' "$ATAJO_ON" "$ATAJO_OFF"
+    printf '0) %sSalir%s\n' "$ATAJO_ON" "$ATAJO_OFF"
+    printf '\nElige una opción [1]: '
+    read -r op || true
+    case "${op:-1}" in
+        1) conectar_red || true; pausa ;;
+        2) diagnostico || true; pausa ;;
+        3) activar_radio || true; pausa ;;
+        4) command -v nmtui >/dev/null 2>&1 && nmtui || error 'nmtui no está instalado.' ;;
+        *) return 0 ;;
+    esac
+}
+
+uso() {
+    cat <<'EOF'
+deb4me-wifi — diagnóstico y conexión WiFi de Deb4me (sin nm-applet)
+
+Uso: deb4me-wifi [opción]
+  (sin opción)            asistente con estado, conexión, diagnóstico y nmtui
+  --estado                resumen de NetworkManager, rfkill e interfaces WiFi
+  --diagnostico           diagnóstico completo (rfkill, iw, lspci/lsusb, firmware, dmesg)
+  --activar               desbloquea rfkill y enciende NetworkManager/radio WiFi
+  --listar                lista redes WiFi visibles (SSID, señal, seguridad)
+  --conectar [SSID]       conecta a una red (sin SSID: selector fzf o red oculta)
+  -h, --help              esta ayuda
+
+Consejos:
+  - Si no hay interfaz WiFi, suele faltar firmware: el ISO incluye firmware-iwlwifi,
+    firmware-realtek, firmware-atheros, firmware-brcm80211, firmware-mediatek y
+    firmware-libertas. En una Debian replicada añade non-free-firmware a APT.
+  - Si hay bloqueo: sudo rfkill unblock all; revisa también el interruptor físico/BIOS.
+  - Redes ocultas: elige --conectar y escribe el SSID manualmente.
+  - Ver ~/WIFI.md o /usr/local/share/doc/deb4me/WIFI.md para la guía completa.
+EOF
+}
+
+case "${1:-}" in
+    "")
+        interactivo
+        ;;
+    --estado)
+        estado_resumen
+        ;;
+    --diagnostico|--diagnosticar)
+        diagnostico || true
+        ;;
+    --activar)
+        activar_radio
+        ;;
+    --listar)
+        if ! tiene_nmcli; then
+            error 'No está instalado NetworkManager (nmcli).'
+            exit 1
+        fi
+        dev="$(primer_iface || true)"
+        if [ -z "$dev" ]; then
+            error 'No se detecta ninguna interfaz WiFi.'
+            exit 1
+        fi
+        listar_redes "$dev" | awk -F'\t' '{printf "%s %-32s %3s%%  %s\n", ($1=="*"?"*":" "), $2, $3, $4}'
+        ;;
+    --conectar)
+        conectar_red "${2:-}"
+        ;;
+    -h|--help|--ayuda)
+        uso
+        ;;
+    *)
+        error "Opción desconocida: $1"
+        uso >&2
+        exit 2
+        ;;
+esac

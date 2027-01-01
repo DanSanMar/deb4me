@@ -1,5 +1,5 @@
 # i3blocks — barra mejorada de Deb4me (se usa dentro de i3bar)
-# Activar con: deb4me-barra set i3blocks  (o eligiéndola en deb4me-instalar)
+# Activar con: deb4me-barra set i3blocks  (o desde deb4me-config-instalacion)
 separator=true
 separator_block_width=15
 markup=pango

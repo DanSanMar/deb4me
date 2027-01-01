@@ -1,4 +1,4 @@
-# Deb4me — núcleo común (ambos perfiles)
+# Deb4me — núcleo común (ambos perfiles). ISO live (sin instalador al disco).
 # Base live y kernel
 live-boot
 live-config
@@ -12,11 +12,30 @@ keyboard-configuration
 console-setup
 ca-certificates
 
-# Servicio de red (gestión por texto: nmcli / nmtui, sin nm-applet)
+# Servicio de red (gestión por texto: nmcli / nmtui / deb4me-wifi, sin nm-applet)
 network-manager
 wpasupplicant
 
-# X11 mínimo (sin Wayland, sin compositor)
+# Firmware WiFi real (requiere el área non-free-firmware de Debian 13)
+# Sin estos paquetes muchas tarjetas de portátil no crean interfaz wlan.
+firmware-iwlwifi
+firmware-realtek
+firmware-atheros
+firmware-brcm80211
+firmware-mediatek
+firmware-libertas
+firmware-ti-connectivity
+firmware-ipw2x00
+firmware-linux-free
+wireless-regdb
+
+# Diagnóstico y control de radio WiFi
+rfkill
+iw
+pciutils
+usbutils
+
+# X11 mínimo (sin Wayland, sin compositor) con drivers genéricos para equipos antiguos
 xserver-xorg
 lightdm-gtk-greeter
 xserver-xorg-core
@@ -52,22 +71,16 @@ tmux
 alsa-utils
 w3m
 
-# Administración e instalador de texto
+# Navegador gráfico incluido en la ISO (Win+b lo abre)
+firefox-esr
+
+# Administración y soporte
 sudo
 less
 curl
 git
-debootstrap
 gpgv
 debian-archive-keyring
-dosfstools
 e2fsprogs
 fdisk
-parted
 initramfs-tools
-
-# GRUB dentro del ISO vivo: el instalador lo usa para BIOS + UEFI en el disco destino
-grub-common
-grub2-common
-grub-efi-amd64-bin
-grub-pc-bin

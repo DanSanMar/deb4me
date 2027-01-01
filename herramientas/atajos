@@ -4,10 +4,24 @@
 # Requiere: fzf, awk, i3-msg (acciones i3), micro (o $EDITOR). Portapapeles opcional.
 # Variables opcionales: ATAJOS_FILE, STK_DIR, EDITOR, FZF_COLORES.
 
-ATAJOS_FILE="${ATAJOS_FILE:-${HOME}/ATAJOS.md}"
 STK_DIR="${STK_DIR:-/usr/local/share/deb4me/stk}"
 CUSTOM_DIR="${HOME}/.config/atajos"
 CUSTOM_FILE="${CUSTOM_DIR}/custom.md"
+# Fuente principal: ~/ATAJOS.md o, si falta, la copia del sistema.
+if [ -z "${ATAJOS_FILE:-}" ]; then
+    for _atajos_candidato in \
+        "${HOME}/ATAJOS.md" \
+        "/usr/local/share/doc/deb4me/ATAJOS.md" \
+        "/etc/skel/ATAJOS.md" \
+        "${STK_DIR}/../docs/ATAJOS.md"; do
+        if [ -f "$_atajos_candidato" ]; then
+            ATAJOS_FILE="$_atajos_candidato"
+            break
+        fi
+    done
+    [ -n "${ATAJOS_FILE:-}" ] || ATAJOS_FILE="${HOME}/ATAJOS.md"
+    unset _atajos_candidato
+fi
 # El gestor usa color deliberadamente: NO_COLOR no debe apagar el resaltado
 unset NO_COLOR
 FZF_COLORES="${FZF_COLORES:-border:#ff5555,pointer:#92ff92,header:#5fb2ff,label:#5fb2ff,prompt:#5fb2ff,marker:#92ff92,fg+:-1:bold,bg+:236,hl:-1:underline,hl+:-1:bold:underline}"
@@ -102,7 +116,11 @@ parsear_md() {
 
 generar_listas() {
     if [ -z "$TMP" ] || [ ! -d "$TMP" ]; then
-        TMP=$(mktemp -d "${TMPDIR:-/tmp/opencode}/atajos.XXXXXX") || { error "No pude crear directorio temporal"; exit 1; }
+        local tmp_base="${TMPDIR:-/tmp}"
+        if [ ! -d "$tmp_base" ] || [ ! -w "$tmp_base" ]; then
+            tmp_base="/tmp"
+        fi
+        TMP=$(mktemp -d "$tmp_base/atajos.XXXXXX") || { error "No pude crear directorio temporal en $tmp_base"; exit 1; }
     fi
     asegurar_custom
     parsear_md "$ATAJOS_FILE" "$CUSTOM_FILE" > "$TMP/data.tsv"
@@ -454,7 +472,9 @@ Opciones:
 
 Archivos:
   ~/ATAJOS.md             Fuente principal (editarla actualiza el gestor)
+  /usr/local/share/doc/deb4me/ATAJOS.md   Copia del sistema (respaldo si falta ~/ATAJOS.md)
   ~/.config/atajos/custom.md   Atajos propios, conservados al regenerar la guía
+  Binario canónico: /usr/local/bin/atajos (~/bin/atajos es un enlace)
 
 Variables opcionales:
   ATAJOS_FILE             Ruta alternativa a la guía de atajos
