@@ -163,9 +163,8 @@ instalar_archivo "$COMPARTIDO/etc/default/keyboard" "$DEST/etc/default/keyboard"
 # Sesión X propia de Deb4me (LightDM user-session=deb4me)
 instalar_archivo "$COMPARTIDO/usr/share/xsessions/deb4me.desktop" "$DEST/usr/share/xsessions/deb4me.desktop" 644
 if [ "$VIVO" -eq 0 ]; then
-    # Solo en rootfs/ISO: lightdm y sudoers del usuario deb4me
+    # Solo en rootfs/ISO: lightdm del usuario deb4me
     instalar_archivo "$COMPARTIDO/etc/lightdm/lightdm.conf" "$DEST/etc/lightdm/lightdm.conf" 644
-    instalar_archivo "$COMPARTIDO/etc/sudoers.d/deb4me" "$DEST/etc/sudoers.d/deb4me" 440
 fi
 instalar_archivo "${ESPECIFICO}/etc/deb4me/env" "$DEST/etc/deb4me/profile" 644 1
 

@@ -14,13 +14,14 @@ El proyecto nace de congelar el entorno de trabajo actual (i3 + zsh + micro + ST
 
 ```
 Deb4me/
-├── build.sh                # Configura live-build y genera la ISO + SHA256SUMS
+├── build.sh                # Configura live-build, genera la ISO + .sha256 y la audita
 ├── VERSION                 # Versión (0.4.2)
 ├── README.md
 ├── config/                 # Overlays de live-build (copiados a build/config/)
 │   ├── package-lists/      # Listas .list.chroot por perfil
 │   ├── includes.chroot/    # Archivos que entran en rootfs (etc, skel, hooks)
 │   └── includes.binary/    # Plantillas GRUB/Syslinux (generadas por hook)
+├── paquetes-sistema/       # Listas de paquetes sin live-* para replicar.sh --paquetes
 ├── perfiles/
 │   ├── common/             # Configuración compartida (ambos perfiles)
 │   ├── estandar/           # Alacritty + PulseAudio + NetworkManager
@@ -37,7 +38,8 @@ Deb4me/
 │   ├── deb4me-wifi         # Diagnóstico y conexión WiFi (rfkill, firmware, nmcli/nmtui)
 │   └── deb4me-config-instalacion # Configuración guiada (live o replicada)
 ├── perfiles/common/usr/share/xsessions/deb4me.desktop
-├── vendor/stk/             # Copia de STK v7.1.x sin parchear
+├── vendor/stk/             # Copia de STK v7.2.5 sin parchear
+├── tests/                  # validar.sh, revisar-iso.sh, datos-sensibles.py y hooks git
 └── docs/
     ├── GUIA-DE-INICIO.md   # Primeros 10 minutos (primer arranque)
     ├── WIFI.md             # Guía WiFi: firmware, rfkill, diagnóstico y conexión
@@ -52,7 +54,7 @@ Deb4me/
 
 ```sh
 sudo apt install live-build debootstrap xorriso squashfs-tools \
-    grub-efi-amd64 syslinux-common
+    grub-efi-amd64-bin grub-pc-bin syslinux-common mtools dosfstools
 ```
 
 ### 3.2 Ejecutar
@@ -110,7 +112,7 @@ Entregables:
 - **Recursos**: `xterm`/`stterm` (sin OpenGL), ALSA (audio), `nmcli` (red).
 - **i3config**: Usa `amixer` para volumen; red solo por comando.
 - **Memoria estimada**: ~180–250 MB RAM en reposo.
-- **ISO**: No incluye `alacritty`, `pulseaudio`, `network-manager` (ya están en base por si se cambia de perfil después).
+- **ISO**: No activa `alacritty` ni `pulseaudio` (sus paquetes van en `deb4me.estandar.list.chroot` y `network-manager` en base para poder cambiar de perfil sin reconstruir la ISO).
 
 ### 4.3 Cambio de perfil en caliente
 
@@ -153,7 +155,7 @@ El script `aplicar-perfil.sh` copia `/etc/skel`, ajusta `i3/config`, `zsh`, `lig
 | `docs/GUIA-DE-INICIO.md` | 10 minutos: iniciación rápida, teclado, perfil, red/WiFi, persistencia, contraseña, guías, STK, no volver a mostrar. |
 | `docs/WIFI.md` | Guía WiFi: diagnóstico en PC real, firmware `non-free-firmware`, `rfkill`, conexión con `deb4me-wifi`/`nmcli`/`nmtui` y verificación de Internet. |
 | `docs/ATAJOS.md` | Chuleta completa con categorías, descripciones, `deb4me-wifi` y resaltado ANSI documentado. |
-| `docs/CONFIGURACION.md` | Archivos de configuración, comportamiento del sistema y del gestor (resumen de esta conversación). |
+| `docs/CONFIGURACION.md` | Archivos, perfiles, herramientas y comportamiento del sistema. |
 | `docs/ARQUITECTURA.md` | Este archivo: cómo se construye la ISO y cómo funcionan los perfiles. |
 
 ## 7. Aplicar sobre Debian ya instalada (sin ISO)
@@ -169,13 +171,13 @@ sudo ./herramientas/replicar.sh --perfil minimo --usuario tu_usuario
 ```
 
 El script:
-1. Copia `$REPO/perfiles`, `$REPO/herramientas`, `$REPO/docs` y `vendor/stk` a `/usr/local/share/deb4me`.
+1. Copia `$REPO/perfiles`, `$REPO/herramientas`, `$REPO/docs`, `$REPO/config`, `$REPO/paquetes-sistema` y `vendor/stk` a `/usr/local/share/deb4me`.
 2. Ejecuta `aplicar-perfil.sh`, que escribe `/etc/deb4me/profile`, `/etc/skel`, `/usr/local/bin` y los archivos de `~/.config` que difieren.
 3. **Respalda** cada archivo sobrescrito en `/var/backups/deb4me-<fecha>/`.
 4. En sistema vivo **NO toca** `/etc/lightdm/lightdm.conf` ni `/etc/sudoers.d` (salvo `--autologin`), ni Samba, ni el shell del usuario.
 5. Valida `bash -n` / `zsh -n` / `i3 -C`.
 
-Evita `--paquetes` en un host con servicios en producción: instalaría también paquetes del ISO (`live-boot`, `linux-image-amd64`, etc.).
+`--paquetes` lee `paquetes-sistema/*.list` y excluye explícitamente `live-boot`, `live-config`, `live-config-systemd` y `user-setup`.
 
 ## 8. Cambiar de perfil en un sistema ya configurado
 
@@ -207,7 +209,7 @@ La ISO incluye:
 
 ## 10. Integración con STK
 
-STK v7.1.x se incluye en `vendor/stk/` sin parchear. El wrapper `/usr/local/bin/stk` ofrece un menú fzf "Entorno" con:
+STK v7.2.5 se incluye en `vendor/stk/` sin parchear. El wrapper `/usr/local/bin/stk` ofrece un menú fzf "Entorno" con:
 
 1. Abrir STK (`sudo stk.sh`)
 2. Atajos (`atajos`)
@@ -236,6 +238,8 @@ Para verificar una ISO sin arrancarla:
 
 ```sh
 ./tests/validar.sh
+bash tests/revisar-iso.sh ../Deb4me-0.4.2-amd64.iso
+(cd .. && sha256sum -c Deb4me-0.4.2-amd64.iso.sha256)
 xorriso -indev ../Deb4me-0.4.2-amd64.iso -report_el_torito plain
 grep -iE 'samba|smbd|nmbd' build/binary/live/filesystem.packages || echo "Sin Samba"
 ```
@@ -262,23 +266,6 @@ que prueba reglas, falsos positivos y hooks reales en un repo git temporal aisla
 - **Auditoría y pruebas**: `tests/revisar-iso.sh` comprueba también `deb4me-wifi`, `WIFI.md`, el enlace de `atajos` y la coherencia de `VERSION`; `tests/validar.sh` valida firmware, área `non-free-firmware`, guía WiFi y enlaces simbólicos.
 - **Versión**: `VERSION` = `0.4.2`; ISO objetivo `Deb4me-0.4.2-amd64.iso` + `.sha256`.
 
-### 0.3.6 — Instalador al disco funcional (fin de salida 1)
-
-- **Errores visibles**: se comprueban explícitamente `sfdisk`, `mkfs.vfat`, `mkfs.ext4` y los `mount` del destino, con mensajes claros en lugar de una salida silenciosa.
-- **Validación**: `tests/validar.sh` comprueba que el instalador usa `lsblk -lnpo` y no la variante con árbol. Instalación completa probada sobre disco de prueba en Debian 13: particionado GPT, debootstrap, paquetes del perfil, usuario, `aplicar-perfil.sh`, `/etc/skel`, preferencias, LightDM, GRUB BIOS+UEFI (con `BOOTX64.EFI`) y cierre con código 0.
-- **Diagnóstico claro**:
-  - `aplicar-perfil.sh` informa de su propia línea y comando si aborta dentro del chroot o del sistema.
-  - `deb4me-config-instalacion` y `deb4me-configurar` registran avisos/errores y fallos inesperados en `~/.local/state/deb4me/configuracion.log` y `~/.local/state/deb4me/gestion.log`; `deb4me-session` indica dónde revisar el error antes de cerrar la terminal.
-
-### 0.3.5 — Pack de wallpapers con alias `wp`, imágenes propias y protección contra datos sensibles
-
-- **Pack de wallpapers en la ISO**: `perfiles/common/etc/skel/Imágenes/wallpapers/` (6 JPG + `LEEME.txt` y `deb4me-wall.sh`) llega vía `/etc/skel` al home del usuario live y del instalado; `aplicar-perfil.sh` asegura `chown` recursivo de `~/Imágenes`. Incluye `deb4me0_debian_crimson_fold.jpg` y `deb4me1.jpg`…`deb4me5.jpg`. No se prefija fondo por defecto (`~/.config/wallpaper/actual` no existe hasta elegir).
-- **Alias `wp`**: `alias wp="wallpaper"` en `.zshrc` de skel; integrado también en `atajos` (lanzable y documentado en `ATAJOS.md` sincronizado). El configurador lo asegura además en `.bashrc`. `wp` y `wallpaper` abren el selector fzf con vista previa.
-- **Imágenes propias**: `wallpaper --add ARCHIVO_O_CARPETA` copia las imágenes compatibles a `~/Imágenes/wallpapers` sin sobrescribir (sufijos `_2`, `_3`…), y `--list` muestra la galería; `--mode fill|stretch|center` se guarda y se restaura junto al fondo.
-- **Configurador**: nueva opción 7 «Fondos de pantalla» en `deb4me-config-instalacion` para elegir, añadir imágenes propias, listar y reaplicar el último fondo; actualiza alias y documentación del home.
-- **Escáner de datos sensibles**: `tests/datos-sensibles.py` (claves privadas, tokens, contraseñas literales, emails y datos personales del equipo leídos en ejecución). Integrado en `tests/validar.sh` y con auto-pruebas (`--self-test`) unitarias y E2E en git temporal.
-- **Hooks git**: `tests/hooks/pre-commit` y `pre-push` activables con `tests/instalar-hooks.sh` (`core.hooksPath=tests/hooks`). Excepciones locales privadas en `tests/.datos-sensibles.local` (en `.gitignore`).
-
 ### 0.4.1 — Credenciales visibles, persistencia clara y sin pisar cambios live
 
 - **Credenciales live visibles y cambiables**: usuario `deb4me`, contraseña inicial `deb4me` mostrada en menú de arranque, `/etc/issue` y bienvenida; se puede cambiar con `passwd`. El hook 1160 solo aplica la contraseña inicial si sigue la de live-config (`live`) o está bloqueada, así que no pisa una contraseña cambiada con persistencia completa.
@@ -296,6 +283,23 @@ que prueba reglas, falsos positivos y hooks reales en un repo git temporal aisla
 - **Privacidad reforzada**: `tests/revisar-iso.sh` audita la ISO/squashfs (arranque, dueños UID/GID, rutas sensibles, secretos/datos personales en contenido); `datos-sensibles.py` detecta EXIF en JPG/PNG; `build.sh` genera `.sha256` y ejecuta la auditoría automáticamente.
 - **Live coherente**: perfil mínimo por defecto también en `/etc/skel` y hook 1160; `DEB4ME_LIVE=1` evita respaldos en RAM; teclado XKB aplicado en `deb4me-session`; `replicar.sh` sin `live-*` ni `sudoers` fijo.
 - **STK sincronizado** desde `~/STK` sin `.git` ni `img`.
+
+### 0.3.6 — Instalador al disco funcional (fin de salida 1)
+
+- **Errores visibles**: se comprueban explícitamente `sfdisk`, `mkfs.vfat`, `mkfs.ext4` y los `mount` del destino, con mensajes claros en lugar de una salida silenciosa.
+- **Validación**: `tests/validar.sh` comprueba que el instalador usa `lsblk -lnpo` y no la variante con árbol. Instalación completa probada sobre disco de prueba en Debian 13: particionado GPT, debootstrap, paquetes del perfil, usuario, `aplicar-perfil.sh`, `/etc/skel`, preferencias, LightDM, GRUB BIOS+UEFI (con `BOOTX64.EFI`) y cierre con código 0.
+- **Diagnóstico claro**:
+  - `aplicar-perfil.sh` informa de su propia línea y comando si aborta dentro del chroot o del sistema.
+  - `deb4me-config-instalacion` y `deb4me-configurar` registran avisos/errores y fallos inesperados en `~/.local/state/deb4me/configuracion.log` y `~/.local/state/deb4me/gestion.log`; `deb4me-session` indica dónde revisar el error antes de cerrar la terminal.
+
+### 0.3.5 — Pack de wallpapers con alias `wp`, imágenes propias y protección contra datos sensibles
+
+- **Pack de wallpapers en la ISO**: `perfiles/common/etc/skel/Imágenes/wallpapers/` (6 JPG + `LEEME.txt` y `deb4me-wall.sh`) llega vía `/etc/skel` al home del usuario live y del instalado; `aplicar-perfil.sh` asegura `chown` recursivo de `~/Imágenes`. Incluye `deb4me0_debian_crimson_fold.jpg` y `deb4me1.jpg`…`deb4me5.jpg`. No se prefija fondo por defecto (`~/.config/wallpaper/actual` no existe hasta elegir).
+- **Alias `wp`**: `alias wp="wallpaper"` en `.zshrc` de skel; integrado también en `atajos` (lanzable y documentado en `ATAJOS.md` sincronizado). El configurador lo asegura además en `.bashrc`. `wp` y `wallpaper` abren el selector fzf con vista previa.
+- **Imágenes propias**: `wallpaper --add ARCHIVO_O_CARPETA` copia las imágenes compatibles a `~/Imágenes/wallpapers` sin sobrescribir (sufijos `_2`, `_3`…), y `--list` muestra la galería; `--mode fill|stretch|center` se guarda y se restaura junto al fondo.
+- **Configurador**: nueva opción 7 «Fondos de pantalla» en `deb4me-config-instalacion` para elegir, añadir imágenes propias, listar y reaplicar el último fondo; actualiza alias y documentación del home.
+- **Escáner de datos sensibles**: `tests/datos-sensibles.py` (claves privadas, tokens, contraseñas literales, emails y datos personales del equipo leídos en ejecución). Integrado en `tests/validar.sh` y con auto-pruebas (`--self-test`) unitarias y E2E en git temporal.
+- **Hooks git**: `tests/hooks/pre-commit` y `pre-push` activables con `tests/instalar-hooks.sh` (`core.hooksPath=tests/hooks`). Excepciones locales privadas en `tests/.datos-sensibles.local` (en `.gitignore`).
 
 ### 0.3.4 — Barra de estado configurable (base, i3blocks y polybar)
 

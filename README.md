@@ -24,7 +24,7 @@ En ambos perfiles el gestor de ventanas, los atajos, la terminal (`zsh`), el edi
 La idea es hacer mucho con **pocas herramientas conocidas y bien conectadas**, usando el teclado (`Win` como modificador y disposición pensada para teclado en español: `j / k / l / ñ`):
 
 - **Un flujo común con el teclado:** i3 mueve, divide y organiza ventanas (`Win + Enter` terminal, `Win + q` cerrar, `Win + 1…0` escritorios); `zsh` con alias cortos y opciones *shell4me* resuelve la línea de comandos; `micro` edita cualquier texto sin salir de ella; `ranger` (`Win + a`) gestiona archivos con teclas; `tmux` convierte una sola terminal en varias sesiones de trabajo.
-- **Menús `fzf` en lugar de paneles complejos:** la misma interfaz sencilla (buscar + previsualizar) se reutiliza para `atajos`, `wp` (fondos de pantalla), `deb4me-perfil` y `STK`. Lo gráfico opcional se instala solo si lo quieres: navegador (Firefox ESR o qutebrowser) y gestor gráfico de archivos (Thunar o PCManFM, con `ranger` como comodín).
+- **Menús `fzf` en lugar de paneles complejos:** la misma interfaz sencilla (buscar + previsualizar) se reutiliza para `atajos`, `wp` (fondos de pantalla), `deb4me-perfil` y `STK`. Firefox ESR viene incluido en la ISO (`Win + b`); `qutebrowser` y el gestor gráfico de archivos (Thunar o PCManFM, con `ranger` como comodín) son opcionales.
 - **Multifunción de verdad:** `STK` (vía el wrapper `stk`) reúne en menús tanto el entorno Deb4me (atajos, guías, bienvenida, cambio de perfil) como la administración y el mantenimiento del sistema. Y **`atajos` no es solo una chuleta**: sirve a la vez para **buscar** atajos, **ver/editar** el archivo de configuración de cada tecla, **copiarlo**, **ejecutar** directamente las acciones que tengan asignadas y **añadir atajos propios** (`atajos --add "tecla|acción"` o `~/.config/atajos/custom.md`). Para empezar basta con los 12 atajos más usados que encabezan `ATAJOS.md`.
 
 ### 3. Pensada para replicar un sistema personal
@@ -32,7 +32,7 @@ La idea es hacer mucho con **pocas herramientas conocidas y bien conectadas**, u
 Tu sistema no depende de ajustes manuales que se olvidan: vive en **archivos de texto versionables** dentro de este repositorio (`perfiles/` para el sistema y el home, `herramientas/` para los scripts y `docs/` para tus chuletas):
 
 - **Tu configuración común en un sitio, los matices del hardware aparte:** lo personal (alias de zsh, atajos de i3, `micro`, fondos, scripts en `~/bin`) va en `perfiles/common/`; solo lo que cambia según el equipo va en `perfiles/minimo/` o `perfiles/estandar/`. Ajustas en `common` y todos los perfiles heredan tu personalización.
-- **Tres formas de llevarlo a un equipo:**
+- **Dos formas de llevarlo a un equipo:**
   1. **USB en vivo o con persistencia:** arrancas el PC, pruebas *Estándar* o *Mínimo* y decides sin instalar.
   2. **Replicar sobre una Debian 13 ya instalada (opcional):** `replicar.sh` aplica el perfil **sin formatear ni tocar particiones, Samba, GRUB ni el shell del usuario**, con simulación `--dry-run` previa y copia de seguridad automática de lo que sobrescribe en `/var/backups/deb4me-<fecha>/`. No instala `live-boot`/`live-config` ni servicios de la ISO.
 - **Tuyo y seguro de subir a tu repo:** al ser texto plano en git, puedes mantener tu propia rama o fork con tus alias, atajos y scripts. Para evitar publicar por descuido contraseñas o datos personales al hacer `push`, incluye un escáner y hooks de git que lo bloquean antes de salir (ver más abajo).
@@ -68,23 +68,24 @@ Tu sistema no depende de ajustes manuales que se olvidan: vive en **archivos de 
 ## Estructura
 
 ```
-build.sh                    Construye la ISO con live-build y genera SHA256SUMS
+build.sh                    Construye la ISO con live-build, genera .sha256 y la audita
 VERSION                     Versión de Deb4me
 config/                     Overlays de live-build (paquetes, /etc, /etc/skel, hooks)
   package-lists/            Listas de paquetes de la ISO
   includes.chroot/          Archivos que se copian dentro del rootfs
   includes.binary/          Archivos de arranque (generados por el hook de binary)
   hooks/normal/             Hook que escribe los menús GRUB/Syslinux
+paquetes-sistema/           Listas de paquetes sin live-* para replicar.sh --paquetes
 perfiles/                   Fuente de verdad de la configuración
   common/                   Compartido por ambos perfiles
   estandar/                 Alacritty + PulseAudio + NetworkManager
   minimo/                   xterm + ALSA + nmcli (sin OpenGL)
 herramientas/               atajos, bienvenida, deb4me-session, deb4me-config-instalacion,
                             deb4me-wifi, deb4me-persistencia, stk, replicar, wallpaper, ...
-vendor/stk/                 Copia de STK (sin parchear) para builds reproducibles
+vendor/stk/                 Copia de STK v7.2.5 (sin parchear) para builds reproducibles
 docs/                       GUIA-DE-INICIO, WIFI, ATAJOS, CONFIGURACION, ARQUITECTURA
-tests/                      validar.sh (comprobaciones sin construir ISO), datos-sensibles.py,
-                            instalar-hooks.sh y hooks/ (pre-commit y pre-push)
+tests/                      validar.sh (comprobaciones sin construir ISO), revisar-iso.sh,
+                            datos-sensibles.py, instalar-hooks.sh y hooks/ (pre-commit y pre-push)
 ```
 
 ## Construir la ISO

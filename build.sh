@@ -29,7 +29,7 @@ Uso: sudo ./build.sh [opciones]
   --help          Muestra esta ayuda
 
 Variables: BUILD_DIR, OUT_DIR, LOG
-Entregables: \$OUT_DIR/Deb4me-$VERSION-amd64.iso y SHA256SUMS
+Entregables: \$OUT_DIR/Deb4me-$VERSION-amd64.iso y \$OUT_DIR/Deb4me-$VERSION-amd64.iso.sha256
 EOF
             exit 0
             ;;

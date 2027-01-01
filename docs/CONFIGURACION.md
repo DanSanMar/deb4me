@@ -24,7 +24,7 @@ Este documento describe los archivos de texto que definen Deb4me y el comportami
 | `herramientas/*` | `/usr/local/bin/*` y `/etc/skel/bin/{atajos,stk,deb4me-config-instalacion}` | Scripts ejecutables y accesos visibles en el home (`atajos` es un enlace a `/usr/local/bin/atajos`) |
 | `docs/GUIA-DE-INICIO.md` | `/etc/skel/GUIA-DE-INICIO.md` (`~/GUIA-DE-INICIO.md`) | Guía visible en el home del usuario |
 | `docs/WIFI.md` | `/etc/skel/WIFI.md` (`~/WIFI.md`) | Guía de WiFi visible en el home del usuario |
-| `vendor/stk/` | `/usr/local/share/deb4me/stk` y `~/STK/` (instalado, sin `.git`) | STK v7.1.x sin parchear; copia editable en el home instalado |
+| `vendor/stk/` | `/usr/local/share/deb4me/stk` | STK v7.2.5 sin parchear |
 
 ## 2. Perfiles
 
