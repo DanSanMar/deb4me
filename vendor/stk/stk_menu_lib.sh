@@ -213,12 +213,13 @@ menu_software() {
                     printf "\033[32mUso:\033[0m Control profesional para equipo personal o servidor.\n"
                     ;;
                 2)
-                    printf "\033[1;36m🔧 REPARAR GESTOR (UNLOCK4ME)\033[0m\n\n"
-                    printf "Solo la acción de reparación/verificación, sin desbloquear nada.\n\n"
+                    printf "\033[1;36m🔧 REPARAR GESTOR (REPAIR4ME)\033[0m\n\n"
+                    printf "Verificación/reparación y resolución de conflictos de archivos.\n\n"
                     printf "\033[33mIncluye:\033[0m\n"
                     printf "  • Verificación de integridad según distro (dpkg, rpm, pacman, apk)\n"
                     printf "  • Reparación guiada: configure -a, -f install, rebuilddb, fix\n"
-                    printf "  • Reinstalación guiada de paquetes con incidencias\n\n"
+                    printf "  • Reinstalación guiada de paquetes con incidencias\n"
+                    printf "  • Conflictos pacman «existe en el sistema de archivos»: aviso, backup previo verificado, --overwrite exacto y borrado condicional del backup\n\n"
                     printf "\033[32mUso:\033[0m Antes de actualizar o instalar. Requiere root.\n"
                     ;;
                 3)
@@ -235,7 +236,7 @@ menu_software() {
                     printf "Regresa al menú principal.\n"
                     ;;
             esac'
-        accion=$(echo -e "1. 🔄 Actualización manual profesional\n2. 🔧 Reparar gestor (UNLOCK4ME)\n3. 📦 Gestionar programas\n4. ↩ Volver" | \
+        accion=$(echo -e "1. 🔄 Actualización manual profesional\n2. 🔧 Reparar gestor (REPAIR4ME)\n3. 📦 Gestionar programas\n4. ↩ Volver" | \
             stk_fzf preview "Seleccione" "SOFTWARE Y ACTUALIZACIONES" "$preview_soft")
         if [[ $? -ne 0 || "$accion" == *"Volver"* ]]; then break; fi
         case ${accion%%.*} in
@@ -362,11 +363,21 @@ menu_mantenimiento() {
                     printf "\033[32mUso:\033[0m UNLOCK4ME, guiado y multi-distro. Requiere root.\n"
                     ;;
                 6)
+                    printf "\033[1;36m🔐 COMPROBAR HASH DE DESCARGAS\033[0m\n\n"
+                    printf "Verificador rápido de integridad (HASH4ME).\n\n"
+                    printf "\033[33mHace:\033[0m\n"
+                    printf "  • Selecciona el archivo descargado con FZF\n"
+                    printf "  • Detecta el algoritmo por la longitud del hash pegado\n"
+                    printf "  • Compara manual o desde el portapapeles (S/MD5, SHA1/256/512)\n"
+                    printf "  • Muestra ✅ COINCIDE o ❌ NO COINCIDE y lo registra en la bitácora\n\n"
+                    printf "\033[32mUso:\033[0m Comprobar ISOs, paquetes y descargas antes de instalarlos.\n"
+                    ;;
+                7)
                     printf "\033[1;36m↩ VOLVER\033[0m\n\n"
                     printf "Regresa al menú principal.\n"
                     ;;
             esac'
-        accion=$(echo -e "1. 🧹 Limpieza auto\n2. ✋ Limpieza manual\n3. 🔄 Rotar logs\n4. 🔧 Diagnóstico de STK\n5. 🔓 Desbloqueo guiado de gestores\n6. ↩ Volver" | \
+        accion=$(echo -e "1. 🧹 Limpieza auto\n2. ✋ Limpieza manual\n3. 🔄 Rotar logs\n4. 🔧 Diagnóstico de STK\n5. 🔓 Desbloqueo guiado de gestores\n6. 🔐 Comprobar hash de descargas (HASH4ME)\n7. ↩ Volver" | \
             stk_fzf preview "Seleccione" "HERRAMIENTAS" "$preview_mant")
         if [[ $? -ne 0 || "$accion" == *"Volver"* ]]; then break; fi
         case ${accion%%.*} in
@@ -375,6 +386,7 @@ menu_mantenimiento() {
             3) rotar_logs ;;
             4) stk_limpiar; mostrar_logo; stk_diagnostico; stk_volver_menu ;;
             5) ejecutar_unlock4me ;;
+            6) ejecutar_hash4me ;;
         esac
     done
 }
