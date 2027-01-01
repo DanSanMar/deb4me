@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # revisar-iso.sh — audita una ISO Deb4me (privacidad + estructura live).
 # Uso:
-#   ./tests/revisar-iso.sh /ruta/Deb4me-0.4.1-amd64.iso
+#   ./tests/revisar-iso.sh /ruta/Deb4me-0.4.2-amd64.iso
 #   ./tests/revisar-iso.sh /ruta/filesystem.squashfs
 # No requiere root. Usa temporales en disco y los limpia.
 
@@ -235,6 +235,38 @@ else
     fail "rootfs sin deb4me-persistencia o sin integrar en bienvenida/sesión"
 fi
 
+if [ -x "$TMP/rootfs/usr/local/bin/deb4me-wifi" ] \
+   && grep -q 'rfkill' "$TMP/rootfs/usr/local/bin/deb4me-wifi" \
+   && grep -q 'nmtui' "$TMP/rootfs/usr/local/bin/deb4me-wifi" \
+   && [ -f "$TMP/rootfs/usr/local/share/doc/deb4me/WIFI.md" ] \
+   && [ -f "$TMP/rootfs/etc/skel/WIFI.md" ] \
+   && grep -q 'deb4me-wifi' "$TMP/rootfs/usr/local/bin/bienvenida" \
+   && grep -q 'deb4me-wifi' "$TMP/rootfs/usr/local/bin/deb4me-config-instalacion"; then
+    ok "rootfs con deb4me-wifi, guía WIFI.md y acceso desde bienvenida/configuración"
+else
+    fail "rootfs sin deb4me-wifi, guía WIFI.md o integración"
+fi
+
+if [ -L "$TMP/rootfs/etc/skel/bin/atajos" ] \
+   && [ "$(readlink "$TMP/rootfs/etc/skel/bin/atajos")" = "/usr/local/bin/atajos" ] \
+   && [ -x "$TMP/rootfs/usr/local/bin/atajos" ] \
+   && ! grep -qE '^alias atajos=' "$TMP/rootfs/etc/skel/.zshrc" 2>/dev/null; then
+    ok "atajos unificado: /etc/skel/bin/atajos enlaza a /usr/local/bin/atajos"
+else
+    fail "atajos duplicado o enlace incorrecto en /etc/skel/bin/atajos"
+fi
+
+REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+if [ -f "$REPO_DIR/VERSION" ] \
+   && [ -f "$TMP/rootfs/usr/local/share/deb4me/VERSION" ] \
+   && cmp -s "$REPO_DIR/VERSION" "$TMP/rootfs/usr/local/share/deb4me/VERSION"; then
+    ok "raíz squashfs incluye VERSION coherente con el repositorio ($(tr -d '[:space:]' < "$REPO_DIR/VERSION"))"
+elif [ ! -f "$REPO_DIR/VERSION" ]; then
+    fail "falta VERSION en el repositorio"
+else
+    fail "VERSION de la ISO ausente o desincronizada con el repositorio"
+fi
+
 # Comprobar que hay piezas clave esperadas en la ISO live
 for need in \
     squashfs-root/usr/bin/i3 \
@@ -244,6 +276,8 @@ for need in \
     squashfs-root/usr/local/bin/wallpaper \
     squashfs-root/usr/local/bin/atajos \
     squashfs-root/usr/local/bin/deb4me-persistencia \
+    squashfs-root/usr/local/bin/deb4me-wifi \
+    squashfs-root/usr/local/share/doc/deb4me/WIFI.md \
     squashfs-root/usr/local/share/deb4me/stk/stk.sh; do
     if grep -qx "$need" "$TMP/paths.txt"; then
         ok "incluye ${need#squashfs-root}"

@@ -99,6 +99,38 @@ if [ -x "$PERSIST" ] \
     ok 'deb4me-persistencia (diagnóstico, requisitos, preparación con confirmación, sin parted; integrado en bienvenida y guía)'
 else fail 'deb4me-persistencia / integración en bienvenida y guía'; fi
 
+# 3b2c. deb4me-wifi: asistente/diagnóstico WiFi, guía y paquetes de firmware
+WIFI="$REPO/herramientas/deb4me-wifi"
+AYUDA_WIFI="$(LC_ALL=C "$WIFI" --ayuda 2>/dev/null || true)"
+ESTADO_WIFI="$(LC_ALL=C "$WIFI" --estado 2>/dev/null || true)"
+WIFI_OK=1
+[ -x "$WIFI" ] || WIFI_OK=0
+bash -n "$WIFI" 2>/dev/null || WIFI_OK=0
+for token in nmtui rfkill firmware nmcli; do
+    grep -q "$token" "$WIFI" || WIFI_OK=0
+done
+grep -q -- '--diagnostico' <<< "$AYUDA_WIFI" || WIFI_OK=0
+grep -q -- '--conectar' <<< "$AYUDA_WIFI" || WIFI_OK=0
+grep -q 'NetworkManager' <<< "$ESTADO_WIFI" || WIFI_OK=0
+[ -f "$REPO/docs/WIFI.md" ] || WIFI_OK=0
+grep -q 'non-free-firmware' "$REPO/docs/WIFI.md" || WIFI_OK=0
+grep -q 'deb4me-wifi' "$REPO/herramientas/bienvenida" || WIFI_OK=0
+grep -q 'deb4me-wifi' "$REPO/herramientas/deb4me-config-instalacion" || WIFI_OK=0
+grep -q 'deb4me-wifi' "$REPO/herramientas/deb4me-configurar" || WIFI_OK=0
+grep -q 'WIFI.md' "$REPO/build.sh" || WIFI_OK=0
+grep -q 'WIFI.md' "$REPO/herramientas/aplicar-perfil.sh" || WIFI_OK=0
+grep -q -- '--archive-areas "main non-free-firmware"' "$REPO/build.sh" || WIFI_OK=0
+for pkg in firmware-iwlwifi firmware-realtek firmware-atheros firmware-brcm80211 \
+           firmware-mediatek firmware-libertas firmware-ti-connectivity \
+           firmware-ipw2x00 firmware-linux-free wireless-regdb \
+           rfkill iw pciutils usbutils; do
+    grep -qx "$pkg" "$REPO/config/package-lists/deb4me.base.list.chroot" || WIFI_OK=0
+    grep -qx "$pkg" "$REPO/paquetes-sistema/base.list" || WIFI_OK=0
+done
+if [ "$WIFI_OK" -eq 1 ]; then
+    ok 'deb4me-wifi y guía WIFI.md (asistente, diagnóstico, firmware non-free-firmware y herramientas)'
+else fail 'deb4me-wifi / guía WIFI.md / firmware WiFi'; fi
+
 # 3b3. Hook live-config y build.sh preparan sesión/sudoers/permisos
 if sh -n "$REPO/config/includes.chroot/usr/lib/live/config/1160-deb4me" 2>/dev/null \
    && grep -q 'user-session=deb4me' "$REPO/config/includes.chroot/usr/lib/live/config/1160-deb4me" \
@@ -134,7 +166,8 @@ if bash -n "$WIZ" 2>/dev/null \
    && ! grep -qE 'herramientas/atajo([^s]|$)' "$WIZ" \
    && ! grep -Fq '\\n' "$WIZ" \
    && grep -q 'configurado' "$WIZ" \
-   && grep -q 'alias atajos=' "$WIZ" \
+   && grep -q 'Alias antiguo de atajos eliminado' "$WIZ" \
+   && grep -q 'Enlace ~/bin/atajos' "$WIZ" \
    && grep -q 'herramientas/atajos' "$WIZ" \
    && grep -q 'Thunar' "$WIZ" \
    && grep -q 'pcmanfm' "$WIZ" \
@@ -224,10 +257,19 @@ for f in VERSION README.md \
          config/package-lists/deb4me.base.list.chroot \
          paquetes-sistema/base.list \
          herramientas/deb4me-session herramientas/deb4me-config-instalacion \
+         herramientas/deb4me-wifi herramientas/deb4me-persistencia \
          tests/revisar-iso.sh \
-         docs/ARQUITECTURA.md docs/ATAJOS.md docs/CONFIGURACION.md docs/GUIA-DE-INICIO.md; do
+         docs/ARQUITECTURA.md docs/ATAJOS.md docs/CONFIGURACION.md docs/GUIA-DE-INICIO.md \
+         docs/WIFI.md; do
     [ -f "$REPO/$f" ] && ok "existe $f" || fail "falta $f"
 done
+# Versión esperada de esta release (referencias coherentes en la documentación)
+VERSION_REPO="$(tr -d '[:space:]' < "$REPO/VERSION")"
+if [ "$VERSION_REPO" = "0.4.2" ] \
+   && grep -q "Deb4me-${VERSION_REPO}-amd64.iso" "$REPO/docs/GUIA-DE-INICIO.md" \
+   && grep -q "Deb4me-${VERSION_REPO}-amd64.iso" "$REPO/docs/ARQUITECTURA.md"; then
+    ok "VERSION = $VERSION_REPO coherente con la documentación"
+else fail "VERSION ($VERSION_REPO) o referencias de versión en documentación"; fi
 # el sudoers fijo del instalador antiguo no debe existir
 if [ -e "$REPO/perfiles/common/etc/sudoers.d/deb4me" ]; then
     fail 'perfiles/common/etc/sudoers.d/deb4me no debe existir (era del instalador retirado)'
@@ -275,10 +317,13 @@ for p in estandar minimo; do
        && [ -f "$TMP/$p/usr/share/xsessions/deb4me.desktop" ] \
        && [ -x "$TMP/$p/usr/local/bin/deb4me-session" ] \
        && [ -x "$TMP/$p/usr/local/bin/atajos" ] \
+       && [ -x "$TMP/$p/usr/local/bin/deb4me-wifi" ] \
        && [ -x "$TMP/$p/usr/local/bin/deb4me-config-instalacion" ] \
-       && [ -x "$TMP/$p/etc/skel/bin/atajos" ] \
+       && [ -L "$TMP/$p/etc/skel/bin/atajos" ] \
+       && [ "$(readlink "$TMP/$p/etc/skel/bin/atajos")" = "/usr/local/bin/atajos" ] \
        && [ -x "$TMP/$p/etc/skel/bin/stk" ] \
        && [ -f "$TMP/$p/etc/skel/GUIA-DE-INICIO.md" ] \
+       && [ -f "$TMP/$p/etc/skel/WIFI.md" ] \
        && [ -d "$TMP/$p/etc/skel/Imágenes/wallpapers" ] \
        && compgen -G "$TMP/$p/etc/skel/Imágenes/wallpapers/*.jpg" >/dev/null \
        && grep -q '^alias wp="wallpaper"$' "$TMP/$p/etc/skel/.zshrc"; then
@@ -407,8 +452,13 @@ else fail 'bash -n tests/revisar-iso.sh'; fi
 
 if command -v mksquashfs >/dev/null 2>&1 && command -v unsquashfs >/dev/null 2>&1; then
     rm -rf "$TMP/sqclean" "$TMP/sqbad"
-    mkdir -p "$TMP/sqclean/etc" "$TMP/sqclean/usr/local/bin" "$TMP/sqclean/usr/bin" "$TMP/sqclean/usr/sbin" "$TMP/sqclean/usr/local/share/deb4me/stk" "$TMP/sqclean/usr/lib/live/config"
+    mkdir -p "$TMP/sqclean/etc/skel/bin" "$TMP/sqclean/usr/local/bin" "$TMP/sqclean/usr/bin" "$TMP/sqclean/usr/sbin" "$TMP/sqclean/usr/local/share/deb4me/stk" "$TMP/sqclean/usr/local/share/doc/deb4me" "$TMP/sqclean/usr/lib/live/config"
     printf 'deb4me\n' > "$TMP/sqclean/etc/hostname"
+    printf '#!/bin/sh\nexit 0\n' > "$TMP/sqclean/etc/skel/.zshrc"
+    printf '# Deb4me WiFi\n' > "$TMP/sqclean/etc/skel/WIFI.md"
+    printf '# Deb4me WiFi\n' > "$TMP/sqclean/usr/local/share/doc/deb4me/WIFI.md"
+    ln -s /usr/local/bin/atajos "$TMP/sqclean/etc/skel/bin/atajos"
+    cp "$REPO/VERSION" "$TMP/sqclean/usr/local/share/deb4me/VERSION"
     printf '#!/bin/sh\nexit 0\n' > "$TMP/sqclean/usr/bin/i3"
     printf '#!/bin/sh\nexit 0\n' > "$TMP/sqclean/usr/bin/firefox-esr"
     printf '#!/bin/sh\nexit 0\n' > "$TMP/sqclean/usr/bin/xterm"
@@ -416,11 +466,16 @@ if command -v mksquashfs >/dev/null 2>&1 && command -v unsquashfs >/dev/null 2>&
     printf '#!/bin/sh\nexit 0\n' > "$TMP/sqclean/usr/local/bin/wallpaper"
     printf '#!/bin/sh\nexit 0\n' > "$TMP/sqclean/usr/local/bin/atajos"
     printf '#!/bin/sh\n# persistence.conf mkfs.ext4 / union\nexit 0\n' > "$TMP/sqclean/usr/local/bin/deb4me-persistencia"
-    printf '#!/bin/sh\n# deb4me-persistencia\nexit 0\n' > "$TMP/sqclean/usr/local/bin/bienvenida"
+    printf '#!/bin/sh\n# deb4me-persistencia deb4me-wifi\nexit 0\n' > "$TMP/sqclean/usr/local/bin/bienvenida"
     printf '#!/bin/sh\n# deb4me-persistencia\nexit 0\n' > "$TMP/sqclean/usr/local/bin/deb4me-session"
-    chmod 755 "$TMP/sqclean/usr/local/bin/deb4me-persistencia" \
+    printf '#!/bin/sh\n# deb4me-wifi rfkill nmtui\nexit 0\n' > "$TMP/sqclean/usr/local/bin/deb4me-wifi"
+    printf '#!/bin/sh\n# deb4me-wifi\nexit 0\n' > "$TMP/sqclean/usr/local/bin/deb4me-config-instalacion"
+    chmod 755 "$TMP/sqclean/usr/local/bin/atajos" \
+              "$TMP/sqclean/usr/local/bin/deb4me-persistencia" \
               "$TMP/sqclean/usr/local/bin/bienvenida" \
-              "$TMP/sqclean/usr/local/bin/deb4me-session"
+              "$TMP/sqclean/usr/local/bin/deb4me-session" \
+              "$TMP/sqclean/usr/local/bin/deb4me-wifi" \
+              "$TMP/sqclean/usr/local/bin/deb4me-config-instalacion"
     printf '#!/bin/sh\nexit 0\n' > "$TMP/sqclean/usr/local/share/deb4me/stk/stk.sh"
     printf '#!/bin/sh\n# 8Ab05sVQ4LLps deb4me:deb4me /run/live/persistence\nexit 0\n' > "$TMP/sqclean/usr/lib/live/config/1160-deb4me"
     printf 'Deb4me live\nUsuario: deb4me\nContraseña inicial: deb4me\n' > "$TMP/sqclean/etc/issue"

@@ -232,7 +232,7 @@ Para redes ocultas, el asistente permite escribir el SSID manualmente. Si conect
 `deb4me-config-instalacion` ofrece:
 
 1. **Idioma y teclado** — layout y locale.
-2. **Red / WiFi** — nmcli + fzf (o nmtui).
+2. **Red / WiFi** — asistente `deb4me-wifi` (estado, conexión, diagnóstico, `rfkill` y `nmtui`).
 3. **Atajos** — comando del sistema `atajos` (`/usr/local/bin/atajos`; `~/bin/atajos` es un enlace), `~/ATAJOS.md` y `~/.config/atajos/custom.md`.
 4. **Gestor de archivos** — Thunar, PCManFM o ranger.
 5. **Navegador** — Firefox ESR o qutebrowser.

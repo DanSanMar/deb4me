@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # deb4me-config-instalacion — Configuración guiada de Deb4me (live o instalado)
-# Pasos: idioma/teclado, red/WiFi, atajos+alias, gestor de archivos
+# Pasos: idioma/teclado, red/WiFi, atajos unificados, gestor de archivos
 # (Thunar, PCManFM o ranger), navegador (Firefox ESR o qutebrowser) y
 # fondos de pantalla (galería Deb4me + imágenes propias con `wp`).
 # En un sistema instalado al terminar crea ~/.config/deb4me/configurado.
