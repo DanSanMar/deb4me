@@ -11,6 +11,7 @@
 #   deb4me-persistencia --estado        muestra el diagnóstico y los requisitos
 #   deb4me-persistencia --listar        lista los USB detectados
 #   deb4me-persistencia --preparar [DISCO]  prepara un USB (pide confirmación)
+#   deb4me-persistencia --manual [DISCO]    instrucciones manuales paso a paso
 #   deb4me-persistencia --ayuda
 
 PATH="$PATH:/usr/local/sbin:/usr/sbin:/sbin"
@@ -139,21 +140,28 @@ mayor_espacio_libre() {
     '
 }
 
-# sfdisk --append reutiliza el primer número de partición libre.
+# Devuelve el primer número de partición libre en la tabla (sfdisk --append
+# reutiliza ese hueco). Se lee la tabla real con sfdisk, no solo lo que el
+# kernel tenga montado o visible en lsblk.
 siguiente_num() {
-    local dev="$1" tabla="$2" max=4 i p n usado
+    local dev="$1" tabla="$2" max=4 i base usados
     if [ "$tabla" = "gpt" ]; then max=128; fi
+    base=$(basename "$dev")
+    usados=$(LC_ALL=C sfdisk --dump "$dev" 2>/dev/null | awk -v base="$base" '
+        $1 != "" && $2 == ":" {
+            n = $1
+            sub(/^.*\//, "", n)
+            if (index(n, base) == 1) {
+                suf = substr(n, length(base) + 1)
+                if (suf ~ /^p?[0-9]+$/) {
+                    sub(/^p/, "", suf)
+                    print suf + 0
+                }
+            }
+        }')
     i=1
     while [ "$i" -le "$max" ]; do
-        usado=0
-        while IFS= read -r p; do
-            [ -n "$p" ] || continue
-            [ "$p" = "$dev" ] && continue
-            n="${p#"$dev"}"
-            n="${n#p}"
-            [ "$n" = "$i" ] && usado=1 && break
-        done < <(particiones_de "$dev")
-        if [ "$usado" -eq 0 ]; then
+        if ! printf '%s\n' "$usados" | grep -qx "$i"; then
             printf '%s\n' "$i"
             return 0
         fi
@@ -170,40 +178,98 @@ ruta_particion() {
     esac
 }
 
-esperar_particion() {
-    local part="$1" i=0
+# Devuelve "start|sectores" según la tabla que está en disco (no la del kernel).
+datos_particion_sfdisk() {
+    local dev="$1" part="$2" base
+    base=$(basename "$part")
+    LC_ALL=C sfdisk --dump "$dev" 2>/dev/null | awk -v p="$base" '
+        {
+            n = $1
+            sub(/^.*\//, "", n)
+            if (n != p || $2 != ":") next
+            if (match($0, /start=[[:space:]]*[0-9]+/)) {
+                s = substr($0, RSTART, RLENGTH); gsub(/[^0-9]/, "", s)
+            }
+            if (match($0, /size=[[:space:]]*[0-9]+/)) {
+                z = substr($0, RSTART, RLENGTH); gsub(/[^0-9]/, "", z)
+            }
+            if (s != "" && z != "") { printf "%s|%s\n", s, z; exit }
+        }'
+}
+
+asegurar_nodo_particion() {
+    local part="$1" base majmin maj min
+    base=$(basename "$part")
+    [ -b "$part" ] && return 0
+    [ -r "/sys/class/block/$base/dev" ] || return 1
+    majmin=$(cat "/sys/class/block/$base/dev" 2>/dev/null || true)
+    maj="${majmin%%:*}"
+    min="${majmin##*:}"
+    [ -n "$maj" ] && [ -n "$min" ] || return 1
+    mknod "$part" b "$maj" "$min" 2>/dev/null || true
+    chmod 660 "$part" 2>/dev/null || true
+    [ -b "$part" ]
+}
+
+# Comprueba que el kernel ve la partición con el inicio y tamaño reales
+# esperados (no basta con que exista un nodo /dev/sdXN antiguo).
+geometria_kernel_ok() {
+    local dev="$1" part="$2" start="$3" sectors="$4"
+    local base ss exp_start exp_bytes ks kb bytes
+    base=$(basename "$part")
+    [ -r "/sys/class/block/$base/start" ] || return 1
+    [ -r "/sys/class/block/$base/size" ] || return 1
+    [ -b "$part" ] || return 1
+    ss=$(blockdev --getss "$dev" 2>/dev/null || printf '512')
+    exp_start=$((start * ss / 512))
+    exp_bytes=$((sectors * ss))
+    ks=$(cat "/sys/class/block/$base/start" 2>/dev/null || true)
+    kb=$(cat "/sys/class/block/$base/size" 2>/dev/null || true)
+    [ -n "$ks" ] && [ -n "$kb" ] || return 1
+    [ "$ks" -eq "$exp_start" ] || return 1
+    [ $((kb * 512)) -eq "$exp_bytes" ] || return 1
+    bytes=$(blockdev --getsize64 "$part" 2>/dev/null || true)
+    [ -n "$bytes" ] && [ "$bytes" -eq "$exp_bytes" ] || return 1
+    return 0
+}
+
+actualizar_particion() {
+    local dev="$1" num="$2" part="$3" start="$4" sectors="$5"
+    local i
+    if command -v partx >/dev/null 2>&1; then
+        # -a añade una partición nueva; -u actualiza una existente tras reescribir la tabla.
+        partx -a --nr "${num}:${num}" "$dev" >/dev/null 2>&1 || true
+        partx -u --nr "${num}:${num}" "$dev" >/dev/null 2>&1 || true
+    fi
+    command -v udevadm >/dev/null 2>&1 && udevadm settle 2>/dev/null || true
+    i=0
     while [ "$i" -lt 25 ]; do
-        [ -b "$part" ] && return 0
+        asegurar_nodo_particion "$part" || true
+        if geometria_kernel_ok "$dev" "$part" "$start" "$sectors"; then
+            return 0
+        fi
+        sleep 0.2
+        i=$((i + 1))
+    done
+    # Último recurso: releer toda la tabla (puede fallar si el disco está en uso,
+    # como el USB de arranque live; por eso antes partx -a intenta añadir solo la nueva).
+    if command -v partx >/dev/null 2>&1; then
+        partx -u "$dev" >/dev/null 2>&1 || true
+    fi
+    if command -v blockdev >/dev/null 2>&1; then
+        blockdev --rereadpt "$dev" >/dev/null 2>&1 || true
+    fi
+    command -v udevadm >/dev/null 2>&1 && udevadm settle 2>/dev/null || true
+    i=0
+    while [ "$i" -lt 15 ]; do
+        asegurar_nodo_particion "$part" || true
+        if geometria_kernel_ok "$dev" "$part" "$start" "$sectors"; then
+            return 0
+        fi
         sleep 0.2
         i=$((i + 1))
     done
     return 1
-}
-
-actualizar_particion() {
-    local dev="$1" num="$2" part="$3" majmin maj min
-    if command -v partx >/dev/null 2>&1; then
-        partx -u --nr "${num}:${num}" "$dev" >/dev/null 2>&1 || true
-    fi
-    command -v udevadm >/dev/null 2>&1 && udevadm settle 2>/dev/null || true
-    if ! esperar_particion "$part"; then
-        if command -v partx >/dev/null 2>&1; then
-            partx -u "$dev" >/dev/null 2>&1 || true
-        fi
-        command -v udevadm >/dev/null 2>&1 && udevadm settle 2>/dev/null || true
-    fi
-    if ! esperar_particion "$part"; then
-        if [ -r "/sys/class/block/$(basename "$part")/dev" ]; then
-            majmin=$(cat "/sys/class/block/$(basename "$part")/dev" 2>/dev/null)
-            maj="${majmin%%:*}"
-            min="${majmin##*:}"
-            if [ -n "$maj" ] && [ -n "$min" ] && [ ! -e "$part" ]; then
-                mknod "$part" b "$maj" "$min" 2>/dev/null || true
-                chmod 660 "$part" 2>/dev/null || true
-            fi
-        fi
-    fi
-    esperar_particion "$part"
 }
 
 escribir_conf() {
@@ -214,8 +280,9 @@ escribir_conf() {
         rmdir "$mnt" 2>/dev/null || true
         return 1
     fi
-    if ! printf '/ union\n' > "$mnt/persistence.conf"; then
-        err "No se pudo escribir $mnt/persistence.conf"
+    if ! printf '/ union\n' > "$mnt/persistence.conf" \
+       || ! grep -qx '/ union' "$mnt/persistence.conf" 2>/dev/null; then
+        err "No se pudo escribir o verificar $mnt/persistence.conf"
         rc=1
     fi
     sync
@@ -227,8 +294,46 @@ escribir_conf() {
     return "$rc"
 }
 
+verificar_persistencia() {
+    local dev="$1" part="$2" lab tipo mnt rc=0
+    if [ ! -b "$part" ]; then
+        err "No existe el dispositivo de partición $part."
+        return 1
+    fi
+    if [ -z "$(datos_particion_sfdisk "$dev" "$part")" ]; then
+        err "La partición $part no aparece en la tabla de $dev."
+        return 1
+    fi
+    lab=$(etiqueta_fs "$part")
+    tipo=$(tipo_fs "$part")
+    if [ "$lab" != "persistence" ]; then
+        err "La etiqueta de $part es '${lab:-vacía}', no 'persistence'."
+        return 1
+    fi
+    if [ "$tipo" != "ext4" ]; then
+        err "$part tiene formato '${tipo:-desconocido}', no ext4."
+        return 1
+    fi
+    mnt=$(mktemp -d /run/deb4me-persistencia.XXXXXX 2>/dev/null || mktemp -d)
+    if ! mount -o ro "$part" "$mnt" 2>/dev/null; then
+        err "No se pudo montar $part en solo lectura para verificar persistence.conf."
+        rmdir "$mnt" 2>/dev/null || true
+        return 1
+    fi
+    if ! grep -qx '/ union' "$mnt/persistence.conf" 2>/dev/null; then
+        err "$part no contiene persistence.conf con la línea '/ union'."
+        rc=1
+    fi
+    if ! umount "$mnt" 2>/dev/null; then
+        umount -l "$mnt" 2>/dev/null || true
+        rc=1
+    fi
+    rmdir "$mnt" 2>/dev/null || true
+    return "$rc"
+}
+
 formatear_y_configurar() {
-    local part="$1" salida lab
+    local dev="$1" part="$2" salida
     if ! command -v mkfs.ext4 >/dev/null 2>&1; then
         err "Falta mkfs.ext4 (paquete e2fsprogs)."
         return 1
@@ -238,12 +343,13 @@ formatear_y_configurar() {
         printf '%s\n' "$salida" >&2
         return 1
     fi
+    sync
     if ! escribir_conf "$part"; then
+        err "La partición $part se formateó, pero no se pudo escribir persistence.conf."
         return 1
     fi
-    lab=$(etiqueta_fs "$part")
-    if [ "$lab" != "persistence" ]; then
-        err "La etiqueta de $part quedó como '${lab:-vacía}' en vez de 'persistence'."
+    if ! verificar_persistencia "$dev" "$part"; then
+        err "La partición $part no pasó la verificación final."
         return 1
     fi
     return 0
@@ -297,7 +403,7 @@ reparar_particion() {
 
 preparar_espacio_libre() {
     local dev="$1" start="$2" sectors="$3" tabla="$4"
-    local num part log tipo mib
+    local num part log tipo mib datos esperado
     num=$(siguiente_num "$dev" "$tabla")
     if [ -z "$num" ]; then
         err "No queda ninguna ranura de partición libre en la tabla de $dev."
@@ -309,7 +415,7 @@ preparar_espacio_libre() {
     esac
     log=$(mktemp)
     if ! printf 'start=%s, size=%s, type=%s\n' "$start" "$sectors" "$tipo" \
-        | LC_ALL=C sfdisk --append --no-reread --wipe never "$dev" >"$log" 2>&1; then
+        | LC_ALL=C sfdisk --append --no-reread --wipe never --force "$dev" >"$log" 2>&1; then
         err "No se pudo añadir la partición de persistencia en $dev:"
         sed 's/^/  /' "$log" >&2
         rm -f "$log"
@@ -317,21 +423,32 @@ preparar_espacio_libre() {
     fi
     rm -f "$log"
     part=$(ruta_particion "$dev" "$num")
-    if ! actualizar_particion "$dev" "$num" "$part"; then
-        err "La tabla de particiones se modificó, pero no apareció $part."
-        err "Reinicia y vuelve a intentarlo, o ejecuta: sudo partprobe $dev"
+    esperado="${start}|${sectors}"
+    datos=$(datos_particion_sfdisk "$dev" "$part")
+    if [ "$datos" != "$esperado" ]; then
+        err "La tabla de $dev no contiene $part con el tamaño esperado (${esperado}; obtenido: ${datos:-nada})."
+        err "No se formateó nada; usa: sudo deb4me-persistencia --manual $dev"
         return 1
     fi
-    if ! formatear_y_configurar "$part"; then
+    if ! actualizar_particion "$dev" "$num" "$part" "$start" "$sectors"; then
+        err "La tabla se escribió, pero el kernel no reconoció $part con la geometría esperada."
+        err "No se formateó nada. Reinicia en modo normal y termina a mano con:"
+        err "  sudo mkfs.ext4 -F -L persistence $part"
+        err "  sudo mkdir -p /mnt/persistencia && sudo mount $part /mnt/persistencia"
+        err "  printf '/ union\\n' | sudo tee /mnt/persistencia/persistence.conf"
+        err "  sync && sudo umount /mnt/persistencia"
+        return 1
+    fi
+    if ! formatear_y_configurar "$dev" "$part"; then
         return 1
     fi
     mib=$((sectors * 512 / 1048576))
-    msg "Partición de persistencia creada: $part (${mib} MiB, ext4, etiqueta persistence, / union)."
+    msg "Partición de persistencia creada y verificada: $part (${mib} MiB, ext4, etiqueta persistence, / union)."
     return 0
 }
 
 preparar_limpio() {
-    local dev="$1" total_sectores total_bytes total_mib log part
+    local dev="$1" total_sectores total_bytes total_mib log part datos start sectors
     total_sectores=$(blockdev --getsz "$dev" 2>/dev/null || true)
     if [ -z "$total_sectores" ]; then
         total_bytes=$(lsblk -bdn -o SIZE "$dev" 2>/dev/null | head -1)
@@ -352,6 +469,8 @@ preparar_limpio() {
     if command -v wipefs >/dev/null 2>&1; then
         wipefs -a "$dev" >"$log" 2>&1 || true
     fi
+    # Se escribe sin depender de que el kernel pueda releer la tabla completa
+    # (puede estar ocupado); actualizar_particion() añade la partición nueva.
     if ! printf 'label: dos\nstart=2048, type=83\n' \
         | LC_ALL=C sfdisk --wipe always --wipe-partitions always --no-reread "$dev" >"$log" 2>&1; then
         err "No se pudo crear la tabla de particiones en $dev:"
@@ -361,15 +480,26 @@ preparar_limpio() {
     fi
     rm -f "$log"
     part=$(ruta_particion "$dev" 1)
-    if ! actualizar_particion "$dev" 1 "$part"; then
-        err "La tabla de particiones se modificó, pero no apareció $part."
-        err "Reinicia y vuelve a intentarlo, o ejecuta: sudo partprobe $dev"
+    datos=$(datos_particion_sfdisk "$dev" "$part")
+    if [ -z "$datos" ]; then
+        err "La tabla de $dev no contiene $part después de crearla."
+        err "No se formateó nada; usa: sudo deb4me-persistencia --manual $dev"
         return 1
     fi
-    if ! formatear_y_configurar "$part"; then
+    IFS='|' read -r start sectors <<< "$datos"
+    if ! actualizar_particion "$dev" 1 "$part" "$start" "$sectors"; then
+        err "La tabla se escribió, pero el kernel no reconoció $part con la geometría esperada."
+        err "No se formateó nada. Reinicia en modo normal y termina a mano con:"
+        err "  sudo mkfs.ext4 -F -L persistence $part"
+        err "  sudo mkdir -p /mnt/persistencia && sudo mount $part /mnt/persistencia"
+        err "  printf '/ union\\n' | sudo tee /mnt/persistencia/persistence.conf"
+        err "  sync && sudo umount /mnt/persistencia"
         return 1
     fi
-    msg "USB de persistencia preparado: $part (${total_mib} MiB aprox., ext4, etiqueta persistence, / union)."
+    if ! formatear_y_configurar "$dev" "$part"; then
+        return 1
+    fi
+    msg "USB de persistencia preparado y verificado: $part (${total_mib} MiB aprox., ext4, etiqueta persistence, / union)."
     return 0
 }
 
@@ -402,6 +532,156 @@ mostrar_requisitos() {
     msg "  - Arrancar SIEMPRE eligiendo la opción 4. Persistencia del menú de arranque."
     msg "La opción Persistencia no formatea ni pregunta por el USB: solo busca esa partición."
     msg "Puedes preparar un USB desde esta sesión con: sudo deb4me-persistencia"
+    msg "Si el asistente automático falla, muestra instrucciones manuales; también con:"
+    msg "  sudo deb4me-persistencia --manual [DISCO]"
+    msg "  sudo deb4me-persistencia --ayuda"
+}
+
+manual_clean_comandos() {
+    local dev="$1" part="$2"
+    msg "for p in ${dev}?*; do sudo umount \"\$p\" 2>/dev/null || true; done"
+    msg "sudo swapoff ${dev}?* 2>/dev/null || true"
+    msg "sudo wipefs -a ${dev}"
+    msg "printf 'label: dos\\nstart=2048, type=83\\n' | sudo sfdisk --wipe always --wipe-partitions always ${dev}"
+    msg "sudo partx -u ${dev} || sudo blockdev --rereadpt ${dev}"
+    msg "sudo udevadm settle"
+    msg "lsblk -o NAME,SIZE,FSTYPE,LABEL ${dev}"
+    msg "sudo mkfs.ext4 -F -L persistence ${part}"
+    msg "sudo mkdir -p /mnt/persistencia"
+    msg "sudo mount ${part} /mnt/persistencia"
+    msg "printf '/ union\\n' | sudo tee /mnt/persistencia/persistence.conf"
+    msg "sync"
+    msg "sudo umount /mnt/persistencia"
+}
+
+mostrar_manual() {
+    local dev="${1:-}" info primero="" n_usb=0 tipo=""
+    local tabla="" libre="" start="" end="" sectors="" mib=0 num="" part="" part1=""
+    local es_live_disk=0 raiz_src raiz_disk
+    detectar_disco_live
+    if [ -z "$dev" ]; then
+        while IFS= read -r info; do
+            [ -n "$info" ] || continue
+            n_usb=$((n_usb + 1))
+            [ -z "$primero" ] && primero="${info%%|*}"
+        done < <(listar_discos_usb)
+        if [ "$n_usb" -eq 1 ]; then
+            dev="$primero"
+            msg "Usando el único USB detectado: $dev"
+        fi
+    fi
+    msg "=== Instrucciones manuales para preparar la persistencia USB ==="
+    msg
+    if [ -z "$dev" ]; then
+        msg "Lista los discos con:"
+        msg "  lsblk -o NAME,SIZE,TYPE,TRAN,FSTYPE,LABEL,MOUNTPOINT"
+        msg "y vuelve a ejecutar indicando el disco completo, por ejemplo:"
+        msg "  sudo deb4me-persistencia --manual /dev/sdX"
+        msg
+        msg "Sustituye /dev/sdX por el USB (no por una partición ni por el disco del sistema)."
+        dev="/dev/sdX"
+    elif [ -b "$dev" ]; then
+        tipo=$(lsblk -dn -o TYPE "$dev" 2>/dev/null | head -1)
+        if [ "$tipo" != "disk" ]; then
+            err "$dev no es un disco completo (debe ser como /dev/sdb, no /dev/sdb1)."
+            return 1
+        fi
+        raiz_src=$(findmnt -n -o SOURCE / 2>/dev/null | head -1)
+        if [ -n "$raiz_src" ] && [ -b "$raiz_src" ]; then
+            raiz_disk=$(disco_de_particion "$raiz_src")
+            if [ "$raiz_disk" = "$dev" ]; then
+                err "$dev contiene el sistema en ejecución (/); no se puede usar para persistencia."
+                return 1
+            fi
+        fi
+        [ "$dev" = "$DISCO_LIVE" ] && es_live_disk=1
+        tabla=$(tipo_tabla "$dev")
+        libre=$(mayor_espacio_libre "$dev")
+        if [ -n "$tabla" ] && [ -n "$libre" ]; then
+            IFS='|' read -r start end sectors <<< "$libre"
+            mib=$((sectors * 512 / 1048576))
+        fi
+    else
+        msg "El disco $dev no existe ahora mismo; sustituye /dev/sdX por el nombre real y compruébalo con lsblk."
+        dev="/dev/sdX"
+    fi
+    part1=$(ruta_particion "$dev" 1)
+
+    if [ "$es_live_disk" -eq 1 ] && [ "$mib" -ge "$MIN_LIBRE_MIB" ]; then
+        num=$(siguiente_num "$dev" "$tabla" || true)
+        if [ -n "$num" ]; then
+            part=$(ruta_particion "$dev" "$num")
+            msg "USB de arranque live detectado ($dev). NO se borra la ISO: se añade una"
+            msg "partición de persistencia de ${mib} MiB en el espacio libre."
+            msg
+            msg "Copia y ejecuta estos comandos en una terminal, uno a uno:"
+            msg "printf 'start=${start}, size=${sectors}, type=83\\n' | sudo sfdisk --append --no-reread --wipe never ${dev}"
+            msg "sudo partx -a --nr ${num}:${num} ${dev} || sudo partx -u ${dev}"
+            msg "sudo udevadm settle"
+            msg "lsblk -o NAME,SIZE,FSTYPE,LABEL ${dev}"
+            msg "# Debe aparecer ${part}; si no aparece, reinicia (opción normal) y sigue con mkfs:"
+            msg "sudo mkfs.ext4 -F -L persistence ${part}"
+            msg "sudo mkdir -p /mnt/persistencia"
+            msg "sudo mount ${part} /mnt/persistencia"
+            msg "printf '/ union\\n' | sudo tee /mnt/persistencia/persistence.conf"
+            msg "sync"
+            msg "sudo umount /mnt/persistencia"
+            msg
+            msg "Comprobación final:"
+            msg "  sudo blkid ${part}    # debe mostrar TYPE=\"ext4\" LABEL=\"persistence\""
+            msg "  lsblk -o NAME,SIZE,FSTYPE,LABEL ${dev}"
+            msg "Después reinicia y elige 4. Persistencia (esta sesión aún no guarda cambios)."
+            return 0
+        fi
+    fi
+
+    if [ "$es_live_disk" -eq 1 ]; then
+        msg "USB de arranque live detectado ($dev), pero no tiene espacio libre suficiente"
+        msg "(se necesitan al menos ${MIN_LIBRE_MIB} MiB libres; libre detectado: ${mib} MiB)."
+        msg "No borres la ISO que estás usando. Opciones:"
+        msg "  1. Usa otro USB (512 MiB mínimo, recomendado 2 GB+) dedicado a persistencia:"
+        msg "       sudo deb4me-persistencia --manual /dev/sdX"
+        msg "  2. Graba la ISO en un USB de 2 GB o más (recomendado 8 GB+) y añade la partición."
+        msg
+        msg "Comandos para un USB dedicado /dev/sdX (BORRAN TODO su contenido):"
+        manual_clean_comandos "/dev/sdX" "/dev/sdX1"
+        msg
+        msg "Conecta ese USB dedicado, arranca la ISO desde el otro medio y elige 4. Persistencia."
+        return 0
+    fi
+
+    if [ -b "$dev" ]; then
+        msg "Disco indicado: $dev (${mib:-?} MiB libres detectados)"
+        if [ -n "$(listar_particiones_persistencia "$dev" 2>/dev/null)" ]; then
+            msg "Ya existe una partición con etiqueta persistence. Para revisarla sin formatear:"
+            msg "sudo mkdir -p /mnt/persistencia"
+            msg "sudo mount ${part1} /mnt/persistencia"
+            msg "printf '/ union\\n' | sudo tee /mnt/persistencia/persistence.conf"
+            msg "sync && sudo umount /mnt/persistencia"
+            msg
+        fi
+    fi
+    msg "Si $dev es el USB de arranque live que contiene la ISO, NO lo borres: añade"
+    msg "una partición en el hueco libre (mira Start y Sectors con sfdisk --list-free):"
+    msg "sudo sfdisk --list-free ${dev}"
+    msg "printf 'start=INICIO, size=SECTORES, type=83\\n' | sudo sfdisk --append --no-reread --wipe never ${dev}"
+    msg "sudo partx -a --nr N:N ${dev} || sudo partx -u ${dev}"
+    msg "sudo udevadm settle"
+    msg "lsblk -o NAME,SIZE,FSTYPE,LABEL ${dev}"
+    msg "sudo mkfs.ext4 -F -L persistence ${dev}N"
+    msg "sudo mkdir -p /mnt/persistencia"
+    msg "sudo mount ${dev}N /mnt/persistencia"
+    msg "printf '/ union\\n' | sudo tee /mnt/persistencia/persistence.conf"
+    msg "sync && sudo umount /mnt/persistencia"
+    msg
+    msg "Si $dev es un USB dedicado a persistencia (NO el de arranque), puedes rehacerlo"
+    msg "desde cero con estos comandos. ¡ATENCIÓN: BORRAN TODO EL CONTENIDO DE $dev!"
+    manual_clean_comandos "$dev" "$part1"
+    msg
+    msg "Comprobación final y arranque:"
+    msg "  sudo blkid ${part1}    # debe mostrar TYPE=\"ext4\" LABEL=\"persistence\""
+    msg "  lsblk -o NAME,SIZE,FSTYPE,LABEL ${dev}"
+    msg "Arranca la ISO (desde otro USB/CD) con este USB conectado y elige 4. Persistencia."
 }
 
 diagnostico_fallo() {
@@ -431,12 +711,14 @@ diagnostico_fallo() {
             msg "  La etiqueta distingue mayúsculas/minúsculas; en vfat/FAT suele guardarse en"
             msg "  MAYÚSCULAS. Crea una partición ext4 con la etiqueta exacta 'persistence'."
             msg "  Prepara el USB con: sudo deb4me-persistencia"
+            msg "  O a mano con: sudo deb4me-persistencia --manual [DISCO]"
             return 0
         fi
         msg "  Diagnóstico: no hay ninguna partición con etiqueta 'persistence'."
         msg "  Causa habitual: el USB solo lleva la ISO copiada con dd/cp (o Ventoy sin"
         msg "  plugin de persistencia); la ISO live NO crea la partición automáticamente."
         msg "  Prepara el USB con: sudo deb4me-persistencia"
+        msg "  O a mano con: sudo deb4me-persistencia --manual [DISCO]"
         return 0
     fi
     for p in $encontradas; do
@@ -565,12 +847,14 @@ preparar_disco() {
                     s|S|si|SI|sí|SÍ|Si|sI) ;;
                     *) msg "Cancelado."; return 1 ;;
                 esac
-                preparar_espacio_libre "$dev" "$start" "$sectors" "$tabla" || return 1
+                if ! preparar_espacio_libre "$dev" "$start" "$sectors" "$tabla"; then
+                    return 1
+                fi
                 if [ "$es_live_disk" -eq 1 ]; then
-                    msg "Hecho. Reinicia el equipo y elige la opción 4. Persistencia"
+                    msg "Hecho y verificado. Reinicia el equipo y elige la opción 4. Persistencia"
                     msg "(esta sesión actual todavía no guarda cambios)."
                 else
-                    msg "Hecho. Arranca la ISO con este USB conectado y elige 4. Persistencia."
+                    msg "Hecho y verificado. Arranca la ISO con este USB conectado y elige 4. Persistencia."
                 fi
                 return 0
             fi
@@ -611,8 +895,10 @@ preparar_disco() {
         msg "Cancelado."
         return 1
     fi
-    preparar_limpio "$dev" || return 1
-    msg "Hecho. Conecta este USB como persistencia, arranca la ISO desde el otro"
+    if ! preparar_limpio "$dev"; then
+        return 1
+    fi
+    msg "Hecho y verificado. Conecta este USB como persistencia, arranca la ISO desde el otro"
     msg "USB/CD y elige la opción 4. Persistencia."
     return 0
 }
@@ -668,7 +954,7 @@ menu_interactivo() {
         return 0
     fi
     local -a discos=()
-    local info sel dev size tran rm model i
+    local info sel dev size tran rm model i resp
     while IFS= read -r info; do
         [ -n "$info" ] && discos+=("$info")
     done < <(listar_discos_usb)
@@ -679,6 +965,7 @@ menu_interactivo() {
     msg "USBs detectados:"
     listar_usb_detalle
     msg "  0) Salir"
+    msg "Si el asistente automático falla, ejecuta: sudo deb4me-persistencia --manual"
     while true; do
         printf 'Selecciona un USB (1-%s, 0 para salir): ' "${#discos[@]}"
         IFS= read -r sel || { msg; return 0; }
@@ -692,7 +979,13 @@ menu_interactivo() {
         fi
         info="${discos[$((sel - 1))]}"
         IFS='|' read -r dev size tran rm model <<< "$info"
-        preparar_disco "$dev"
+        if ! preparar_disco "$dev"; then
+            printf '¿Mostrar instrucciones manuales para hacerlo desde la terminal? [s/N]: '
+            IFS= read -r resp || resp=""
+            case "$resp" in
+                s|S|si|SI|sí|SÍ|Si|sI) mostrar_manual "$dev" ;;
+            esac
+        fi
         return 0
     done
 }
@@ -711,7 +1004,12 @@ Sin opciones   Muestra estado, requisitos y asistente para preparar un USB (root
                - si hay espacio libre suficiente, añade una partición ext4 etiquetada
                  "persistence" sin borrar lo existente (también en el USB de arranque);
                - si no hay espacio libre, solo en un USB que no sea de arranque,
-                 borra el USB tras confirmar con la palabra BORRAR.
+                 borra el USB tras confirmar con la palabra BORRAR;
+               - comprueba tabla, partición del kernel, ext4, etiqueta y persistence.conf
+                 antes de decir "Hecho".
+--manual [DISCO]
+               Muestra instrucciones y comandos manuales para preparar la persistencia
+               desde una terminal en modo live (no modifica nada por sí mismo).
 --ayuda        Muestra esta ayuda
 
 Requisitos: USB de 2 GB o más (recomendado 8 GB), partición ext4 con etiqueta
@@ -721,6 +1019,7 @@ opción 4. Persistencia del menú de arranque.
 EOF
 }
 
+if [ "${BASH_SOURCE[0]:-$0}" = "$0" ]; then
 case "${1:-}" in
     ""|--menu)
         menu_interactivo
@@ -742,6 +1041,10 @@ case "${1:-}" in
             menu_interactivo
         fi
         ;;
+    --manual|--instrucciones)
+        detectar_disco_live
+        mostrar_manual "${2:-}"
+        ;;
     -h|--help|--ayuda)
         mostrar_ayuda
         ;;
@@ -751,3 +1054,4 @@ case "${1:-}" in
         exit 2
         ;;
 esac
+fi

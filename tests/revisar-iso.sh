@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # revisar-iso.sh — audita una ISO Deb4me (privacidad + estructura live).
 # Uso:
-#   ./tests/revisar-iso.sh /ruta/Deb4me-0.4.2-amd64.iso
+#   ./tests/revisar-iso.sh /ruta/Deb4me-0.4.3-amd64.iso
 #   ./tests/revisar-iso.sh /ruta/filesystem.squashfs
 # No requiere root. Usa temporales en disco y los limpia.
 
@@ -228,21 +228,26 @@ fi
 if [ -x "$TMP/rootfs/usr/local/bin/deb4me-persistencia" ] \
    && grep -q 'persistence.conf' "$TMP/rootfs/usr/local/bin/deb4me-persistencia" \
    && grep -q 'mkfs.ext4' "$TMP/rootfs/usr/local/bin/deb4me-persistencia" \
+   && grep -q -- '--manual' "$TMP/rootfs/usr/local/bin/deb4me-persistencia" \
+   && grep -q 'partx -a' "$TMP/rootfs/usr/local/bin/deb4me-persistencia" \
+   && grep -q 'verificar_persistencia' "$TMP/rootfs/usr/local/bin/deb4me-persistencia" \
    && grep -q 'deb4me-persistencia' "$TMP/rootfs/usr/local/bin/bienvenida" \
    && grep -q 'deb4me-persistencia' "$TMP/rootfs/usr/local/bin/deb4me-session"; then
-    ok "rootfs con deb4me-persistencia integrado en bienvenida y sesión"
+    ok "rootfs con deb4me-persistencia verificado y fallback --manual, integrado en bienvenida y sesión"
 else
-    fail "rootfs sin deb4me-persistencia o sin integrar en bienvenida/sesión"
+    fail "rootfs sin deb4me-persistencia actualizado o sin integrar en bienvenida/sesión"
 fi
 
 if [ -x "$TMP/rootfs/usr/local/bin/deb4me-wifi" ] \
    && grep -q 'rfkill' "$TMP/rootfs/usr/local/bin/deb4me-wifi" \
    && grep -q 'nmtui' "$TMP/rootfs/usr/local/bin/deb4me-wifi" \
+   && grep -q 'with-nth=1' "$TMP/rootfs/usr/local/bin/deb4me-wifi" \
+   && ! grep -q "cut -d'│'" "$TMP/rootfs/usr/local/bin/deb4me-wifi" \
    && [ -f "$TMP/rootfs/usr/local/share/doc/deb4me/WIFI.md" ] \
    && [ -f "$TMP/rootfs/etc/skel/WIFI.md" ] \
    && grep -q 'deb4me-wifi' "$TMP/rootfs/usr/local/bin/bienvenida" \
    && grep -q 'deb4me-wifi' "$TMP/rootfs/usr/local/bin/deb4me-config-instalacion"; then
-    ok "rootfs con deb4me-wifi, guía WIFI.md y acceso desde bienvenida/configuración"
+    ok "rootfs con deb4me-wifi corregido, guía WIFI.md y acceso desde bienvenida/configuración"
 else
     fail "rootfs sin deb4me-wifi, guía WIFI.md o integración"
 fi

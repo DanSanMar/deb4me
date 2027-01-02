@@ -287,26 +287,36 @@ listar_redes() {
     tiene_nmcli || return 1
     nmcli dev wifi rescan ifname "$dev" >/dev/null 2>&1 || true
     sleep 2
-    nmcli -t -f IN-USE,SSID,SIGNAL,SECURITY dev wifi list ifname "$dev" 2>/dev/null \
-        | sed 's/\\:/\x1f/g' \
-        | awk -F: 'NF>=4 && $2!="" {
-            ssid=$2; gsub(/\x1f/,":",ssid);
-            sec=$4; if (sec=="" || sec=="--") sec="abierta";
-            sig=$3+0;
+    # nmcli -t separa por ':' y escapa ':' y '\' con barra invertida. Se parsea
+    # carácter a carácter para no romper SSID con ':', espacios, acentos o barras.
+    nmcli -t -f IN-USE,SSID,SIGNAL,SECURITY dev wifi list ifname "$dev" 2>/dev/null | awk '
+        {
+            nf = 0; campo = ""; esc = 0
+            for (i = 1; i <= length($0); i++) {
+                c = substr($0, i, 1)
+                if (esc) { campo = campo c; esc = 0; continue }
+                if (c == "\\") { esc = 1; continue }
+                if (c == ":") { nf++; f[nf] = campo; campo = ""; continue }
+                campo = campo c
+            }
+            nf++; f[nf] = campo
+            if (nf < 4) next
+            uso = f[1]; ssid = f[2]; sig = f[3] + 0; sec = f[4]
+            if (ssid == "" || ssid == "--") next
+            if (sec == "" || sec == "--") sec = "abierta"
             if (!(ssid in mejor) || sig > mejor[ssid]) {
-                mejor[ssid]=sig; uso[ssid]=$1; seguridad[ssid]=sec;
+                mejor[ssid] = sig; uso_r[ssid] = uso; seguridad[ssid] = sec
             }
         }
         END {
             for (ssid in mejor) {
-                printf "%s\t%s\t%d\t%s\n", (uso[ssid]=="*"?"*":" "), ssid, mejor[ssid], seguridad[ssid];
+                printf "%s\t%s\t%d\t%s\n", (uso_r[ssid] == "*" ? "*" : " "), ssid, mejor[ssid], seguridad[ssid];
             }
-        }' \
-        | sort -t$'\t' -k3,3nr
+        }' | sort -t$'\t' -k3,3nr
 }
 
 seleccionar_red() {
-    local dev="$1" redes sel
+    local dev="$1" redes sel linea consulta salida rc
     redes="$(listar_redes "$dev" || true)"
     if [ -z "$redes" ]; then
         printf 'No se han encontrado redes WiFi visibles.\n'
@@ -317,30 +327,39 @@ seleccionar_red() {
         return 0
     fi
     local menu
+    # Cada línea visible lleva al final, tras un tabulador, el SSID exacto.
+    # fzf oculta el SSID (--with-nth=1) pero lo devuelve al seleccionar, así no
+    # hay que recortar colores, iconos ni el separador '│'.
     menu="$(printf '%s\n' "$redes" | awk -F'\t' '{
-        icono=($1=="*"?"* ":"  ");
-        printf "%s%s%s │ %s%% │ %s\n", icono, "\033[1;93m", $2, $3, ($4=="abierta"?"abierta":$4) "\033[0m";
+        icono = ($1 == "*" ? "* " : "  ");
+        sec = ($4 == "abierta" ? "abierta" : $4);
+        printf "%s\033[1;93m%s\033[0m │ %d%% │ %s\t%s\n", icono, $2, $3, sec, $2;
     }')"
     if command -v fzf >/dev/null 2>&1; then
-        sel="$(printf '%s\n' "$menu" \
+        salida="$(printf '%s\n' "$menu" \
             | fzf --ansi --reverse --height='65%' --border=rounded \
+                --delimiter=$'\t' --with-nth=1 \
                 --prompt='WiFi > ' \
                 --header='Elige red · escribe el nombre para red oculta · Esc: cancelar' \
-                --color="$FZF_COLORES" --no-multi --print-query 2>/dev/null)" || true
-        # --print-query devuelve la consulta en la primera línea y la selección en la segunda
-        local consulta seleccion
-        consulta="$(printf '%s\n' "$sel" | sed -n '1p')"
-        seleccion="$(printf '%s\n' "$sel" | sed -n '2p')"
-        if [ -n "$seleccion" ]; then
-            printf '%s\n' "$seleccion" | sed 's/\x1b\[[0-9;]*m//g' \
-                | sed -E 's/^[* ]+ //' | cut -d'│' -f1 | sed 's/[[:space:]]*$//'
-        elif [ -n "$consulta" ]; then
-            printf '%s\n' "$consulta"
-        else
+                --color="$FZF_COLORES" --no-multi --print-query 2>/dev/null)"
+        rc=$?
+        if [ "$rc" -eq 130 ]; then
             return 1
         fi
+        # --print-query devuelve la consulta en la 1ª línea y la selección en la 2ª
+        linea="$(printf '%s\n' "$salida" | sed -n '2p')"
+        if [ -n "$linea" ]; then
+            printf '%s\n' "$linea" | awk -F'\t' '{print $2}'
+            return 0
+        fi
+        consulta="$(printf '%s\n' "$salida" | sed -n '1p')"
+        if [ -n "$consulta" ]; then
+            printf '%s\n' "$consulta"
+            return 0
+        fi
+        return 1
     else
-        printf '%s\n' "$menu" | nl -ba
+        printf '%s\n' "$redes" | awk -F'\t' '{ printf "%2d) %s%s | %s%% | %s\n", NR, ($1=="*"?"* ":""), $2, $3, $4 }'
         printf 'Número de red o SSID manual (vacío para cancelar): '
         read -r sel || true
         [ -n "$sel" ] || return 1
@@ -349,7 +368,7 @@ seleccionar_red() {
                 printf '%s\n' "$sel"
                 ;;
             *)
-                printf '%s\n' "$redes" | sed -n "${sel}p" | cut -f2
+                printf '%s\n' "$redes" | sed -n "${sel}p" | awk -F'\t' '{print $2}'
                 ;;
         esac
     fi
@@ -432,14 +451,15 @@ conectar_red() {
     printf "Conectando a '%s'...\n" "$ssid"
     registrar "Conectando a SSID=${ssid} en ${dev}"
     if [ -n "$clave" ]; then
-        if ! como_root nmcli dev wifi connect "$ssid" password "$clave" ifname "$dev"; then
+        if ! como_root nmcli --wait 45 dev wifi connect "$ssid" password "$clave" ifname "$dev"; then
             error 'No se pudo conectar. Revisa la contraseña y que la red esté al alcance.'
-            printf 'Si la red es WPA2/WPA3 y sigue fallando, prueba: nmtui\n'
+            printf 'Detalle: prueba nmcli device wifi list · nmtui · deb4me-wifi --diagnostico\n'
             return 1
         fi
     else
-        if ! como_root nmcli dev wifi connect "$ssid" ifname "$dev"; then
+        if ! como_root nmcli --wait 45 dev wifi connect "$ssid" ifname "$dev"; then
             error 'No se pudo conectar a la red.'
+            printf 'Detalle: prueba nmcli device wifi list · nmtui · deb4me-wifi --diagnostico\n'
             return 1
         fi
     fi
@@ -529,6 +549,7 @@ Consejos:
 EOF
 }
 
+if [ "${BASH_SOURCE[0]:-$0}" = "$0" ]; then
 case "${1:-}" in
     "")
         interactivo
@@ -566,3 +587,4 @@ case "${1:-}" in
         exit 2
         ;;
 esac
+fi

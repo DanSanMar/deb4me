@@ -77,6 +77,17 @@ else fail 'deb4me-session: flujos de arranque'; fi
 PERSIST="$REPO/herramientas/deb4me-persistencia"
 AYUDA_PERSIST="$(LC_ALL=C "$PERSIST" --ayuda 2>/dev/null || true)"
 ESTADO_PERSIST="$(LC_ALL=C "$PERSIST" --estado 2>/dev/null || true)"
+MANUAL_PERSIST="$(LC_ALL=C "$PERSIST" --manual 2>/dev/null || true)"
+PARSER_PERSIST="$(bash -c '
+    source "$1"
+    sfdisk() {
+        printf "%s\n" \
+            "label: dos" \
+            "/dev/sdb1 : start= 64, size= 2630816, type=0, bootable" \
+            "/dev/sdb3 : start= 2630880, size= 5756928, type=83"
+    }
+    datos_particion_sfdisk /dev/sdb /dev/sdb3
+' _ "$PERSIST" 2>/dev/null || true)"
 if [ -x "$PERSIST" ] \
    && bash -n "$PERSIST" 2>/dev/null \
    && grep -q 'persistence.conf' "$PERSIST" \
@@ -85,6 +96,14 @@ if [ -x "$PERSIST" ] \
    && grep -q '/ union' "$PERSIST" \
    && grep -q 'MIN_LIBRE_MIB=512' "$PERSIST" \
    && grep -q 'BORRAR' "$PERSIST" \
+   && grep -q -- '--manual' "$PERSIST" \
+   && grep -q 'partx -a' "$PERSIST" \
+   && grep -q 'verificar_persistencia' "$PERSIST" \
+   && grep -q 'datos_particion_sfdisk' "$PERSIST" \
+   && [ "$PARSER_PERSIST" = '2630880|5756928' ] \
+   && grep -q 'sfdisk --append' <<< "$MANUAL_PERSIST" \
+   && grep -q 'persistence.conf' <<< "$MANUAL_PERSIST" \
+   && grep -q 'Instrucciones manuales' <<< "$MANUAL_PERSIST" \
    && ! grep -qE '(^|[^a-z])(parted|gdisk|sgdisk)([^a-z]|$)' "$PERSIST" \
    && grep -q 'Persistencia USB' "$REPO/herramientas/bienvenida" \
    && grep -qE '10\. .*No volver a mostrar' "$REPO/herramientas/bienvenida" \
@@ -92,17 +111,35 @@ if [ -x "$PERSIST" ] \
    && grep -q 'deb4me-persistencia' "$REPO/docs/GUIA-DE-INICIO.md" \
    && grep -q '2 GB' "$REPO/docs/GUIA-DE-INICIO.md" \
    && grep -q '512 MiB' "$REPO/docs/GUIA-DE-INICIO.md" \
+   && grep -q 'Prepararla a mano desde la terminal' "$REPO/docs/GUIA-DE-INICIO.md" \
+   && grep -q 'sfdisk --append' "$REPO/docs/GUIA-DE-INICIO.md" \
+   && grep -q -- '--manual' <<< "$AYUDA_PERSIST" \
    && grep -q 'persistence.conf' <<< "$AYUDA_PERSIST" \
    && grep -q 'Requisitos mínimos' <<< "$ESTADO_PERSIST" \
    && LC_ALL=C "$PERSIST" --listar >/dev/null 2>&1 \
    && ! "$PERSIST" --preparar /dev/disco-inexistente >/dev/null 2>&1; then
-    ok 'deb4me-persistencia (diagnóstico, requisitos, preparación con confirmación, sin parted; integrado en bienvenida y guía)'
+    ok 'deb4me-persistencia (diagnóstico, requisitos, preparación verificada, fallback manual, sin parted; integrado en bienvenida y guía)'
 else fail 'deb4me-persistencia / integración en bienvenida y guía'; fi
 
 # 3b2c. deb4me-wifi: asistente/diagnóstico WiFi, guía y paquetes de firmware
 WIFI="$REPO/herramientas/deb4me-wifi"
 AYUDA_WIFI="$(LC_ALL=C "$WIFI" --ayuda 2>/dev/null || true)"
 ESTADO_WIFI="$(LC_ALL=C "$WIFI" --estado 2>/dev/null || true)"
+WIFI_REDES="$(bash -c '
+    source "$1"
+    tiene_nmcli() { return 0; }
+    sleep() { :; }
+    nmcli() {
+        if [ "$1" = "-t" ]; then
+            printf "%s\n" \
+                "*:Casa\\:5G:80:WPA1 WPA2" \
+                " :Otra Red:50:WPA2" \
+                " :Casa\\:5G:30:WPA2"
+        fi
+        return 0
+    }
+    listar_redes wlan0
+' _ "$WIFI" 2>/dev/null || true)"
 WIFI_OK=1
 [ -x "$WIFI" ] || WIFI_OK=0
 bash -n "$WIFI" 2>/dev/null || WIFI_OK=0
@@ -112,6 +149,12 @@ done
 grep -q -- '--diagnostico' <<< "$AYUDA_WIFI" || WIFI_OK=0
 grep -q -- '--conectar' <<< "$AYUDA_WIFI" || WIFI_OK=0
 grep -q 'NetworkManager' <<< "$ESTADO_WIFI" || WIFI_OK=0
+grep -q 'with-nth=1' "$WIFI" || WIFI_OK=0
+grep -q -- '--delimiter' "$WIFI" || WIFI_OK=0
+! grep -q "cut -d'│'" "$WIFI" || WIFI_OK=0
+[ "$(printf '%s\n' "$WIFI_REDES" | awk -F'\t' '$2=="Casa:5G" && $3==80 && $4=="WPA1 WPA2" {n++} END {print n+0}')" = 1 ] || WIFI_OK=0
+[ "$(printf '%s\n' "$WIFI_REDES" | awk -F'\t' '$2=="Otra Red" && $3==50 && $4=="WPA2" {n++} END {print n+0}')" = 1 ] || WIFI_OK=0
+[ "$(printf '%s\n' "$WIFI_REDES" | grep -c . || true)" = 2 ] || WIFI_OK=0
 [ -f "$REPO/docs/WIFI.md" ] || WIFI_OK=0
 grep -q 'non-free-firmware' "$REPO/docs/WIFI.md" || WIFI_OK=0
 grep -q 'deb4me-wifi' "$REPO/herramientas/bienvenida" || WIFI_OK=0
@@ -128,7 +171,7 @@ for pkg in firmware-iwlwifi firmware-realtek firmware-atheros firmware-brcm80211
     grep -qx "$pkg" "$REPO/paquetes-sistema/base.list" || WIFI_OK=0
 done
 if [ "$WIFI_OK" -eq 1 ]; then
-    ok 'deb4me-wifi y guía WIFI.md (asistente, diagnóstico, firmware non-free-firmware y herramientas)'
+    ok 'deb4me-wifi y guía WIFI.md (asistente, parser nmcli/fzf, diagnóstico, firmware non-free-firmware y herramientas)'
 else fail 'deb4me-wifi / guía WIFI.md / firmware WiFi'; fi
 
 # 3b3. Hook live-config y build.sh preparan sesión/sudoers/permisos
@@ -265,7 +308,7 @@ for f in VERSION README.md \
 done
 # Versión esperada de esta release (referencias coherentes en la documentación)
 VERSION_REPO="$(tr -d '[:space:]' < "$REPO/VERSION")"
-if [ "$VERSION_REPO" = "0.4.2" ] \
+if [ "$VERSION_REPO" = "0.4.3" ] \
    && grep -q "Deb4me-${VERSION_REPO}-amd64.iso" "$REPO/docs/GUIA-DE-INICIO.md" \
    && grep -q "Deb4me-${VERSION_REPO}-amd64.iso" "$REPO/docs/ARQUITECTURA.md"; then
     ok "VERSION = $VERSION_REPO coherente con la documentación"
@@ -465,10 +508,10 @@ if command -v mksquashfs >/dev/null 2>&1 && command -v unsquashfs >/dev/null 2>&
     printf '#!/bin/sh\nexit 0\n' > "$TMP/sqclean/usr/sbin/lightdm"
     printf '#!/bin/sh\nexit 0\n' > "$TMP/sqclean/usr/local/bin/wallpaper"
     printf '#!/bin/sh\nexit 0\n' > "$TMP/sqclean/usr/local/bin/atajos"
-    printf '#!/bin/sh\n# persistence.conf mkfs.ext4 / union\nexit 0\n' > "$TMP/sqclean/usr/local/bin/deb4me-persistencia"
+    printf '#!/bin/sh\n# persistence.conf mkfs.ext4 / union --manual partx -a verificar_persistencia\nexit 0\n' > "$TMP/sqclean/usr/local/bin/deb4me-persistencia"
     printf '#!/bin/sh\n# deb4me-persistencia deb4me-wifi\nexit 0\n' > "$TMP/sqclean/usr/local/bin/bienvenida"
     printf '#!/bin/sh\n# deb4me-persistencia\nexit 0\n' > "$TMP/sqclean/usr/local/bin/deb4me-session"
-    printf '#!/bin/sh\n# deb4me-wifi rfkill nmtui\nexit 0\n' > "$TMP/sqclean/usr/local/bin/deb4me-wifi"
+    printf '#!/bin/sh\n# deb4me-wifi rfkill nmtui with-nth=1\nexit 0\n' > "$TMP/sqclean/usr/local/bin/deb4me-wifi"
     printf '#!/bin/sh\n# deb4me-wifi\nexit 0\n' > "$TMP/sqclean/usr/local/bin/deb4me-config-instalacion"
     chmod 755 "$TMP/sqclean/usr/local/bin/atajos" \
               "$TMP/sqclean/usr/local/bin/deb4me-persistencia" \

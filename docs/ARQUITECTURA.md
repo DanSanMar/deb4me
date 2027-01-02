@@ -15,7 +15,7 @@ El proyecto nace de congelar el entorno de trabajo actual (i3 + zsh + micro + ST
 ```
 Deb4me/
 ├── build.sh                # Configura live-build, genera la ISO + .sha256 y la audita
-├── VERSION                 # Versión (0.4.2)
+├── VERSION                 # Versión (0.4.3)
 ├── README.md
 ├── config/                 # Overlays de live-build (copiados a build/config/)
 │   ├── package-lists/      # Listas .list.chroot por perfil
@@ -65,8 +65,8 @@ sudo ./build.sh
 ```
 
 Entregables:
-- `../Deb4me-0.4.2-amd64.iso` (BIOS + UEFI híbrida)
-- `../Deb4me-0.4.2-amd64.iso.sha256` al lado de la ISO
+- `../Deb4me-0.4.3-amd64.iso` (BIOS + UEFI híbrida)
+- `../Deb4me-0.4.3-amd64.iso.sha256` al lado de la ISO
 - La ISO se audita automáticamente con `tests/revisar-iso.sh` al final de `build.sh`.
 
 ### 3.3 Opciones de `build.sh`
@@ -135,8 +135,8 @@ El script `aplicar-perfil.sh` copia `/etc/skel`, ajusta `i3/config`, `zsh`, `lig
 | `aplicar-perfil.sh` | Aplica un perfil (`minimo`/`estandar`) a un rootfs o el sistema vivo; valida con `i3 -C` y `zsh -n`. |
 | `deb4me-perfil` | Menú fzf para cambiar de perfil en caliente. |
 | `deb4me-session` | Sesión X propia lanzada por LightDM (`deb4me.desktop`): entorno del perfil + i3 + guía/asistente automático. |
-| `deb4me-persistencia` | Diagnostica el estado de la persistencia (cmdline, `/run/live/persistence`, `/proc/mounts`, particiones `persistence`, `persistence.conf`) y prepara un USB con `sfdisk` + `mkfs.ext4 -L persistence` + `persistence.conf` (`/ union`). Con espacio libre añade partición sin borrar la ISO (también en el USB de arranque); sin espacio solo borra un USB no-live tras confirmar `BORRAR`. Sin dependencia de `parted`/`gdisk`. |
-| `deb4me-wifi` | Diagnóstico y conexión WiFi sin applet: `--estado`, `--diagnostico`, `--activar`, `--listar`, `--conectar [SSID]` y asistente interactivo (`nmtui` incluido). Detecta rfkill, interfaces, módulos y firmware; no guarda contraseñas en logs. Guía: `docs/WIFI.md`. |
+| `deb4me-persistencia` | Diagnostica el estado de la persistencia (cmdline, `/run/live/persistence`, `/proc/mounts`, particiones `persistence`, `persistence.conf`) y prepara un USB con `sfdisk` + `mkfs.ext4 -L persistence` + `persistence.conf` (`/ union`). Con espacio libre añade partición sin borrar la ISO (también en el USB de arranque); sin espacio solo borra un USB no-live tras confirmar `BORRAR`. Verifica tabla escrita (`sfdisk --dump`), partición reconocida por el kernel (`partx -a`/`mknod` + geometría), ext4, etiqueta y `persistence.conf` antes de informar de éxito. `--manual [DISCO]` muestra instrucciones y comandos paso a paso para terminal live (añadir partición al USB de arranque o preparar un USB dedicado). Sin dependencia de `parted`/`gdisk`. |
+| `deb4me-wifi` | Diagnóstico y conexión WiFi sin applet: `--estado`, `--diagnostico`, `--activar`, `--listar`, `--conectar [SSID]` y asistente interactivo (`nmtui` incluido). Parsea la salida de `nmcli -t` respetando escapes y SSID con `:`, espacios o acentos; el selector `fzf` devuelve el SSID exacto (sin recortar ANSI con `cut`). Detecta rfkill, interfaces, módulos y firmware; no guarda contraseñas en logs. Guía: `docs/WIFI.md`. |
 | `deb4me-barra` | Selector de barra: base i3bar+i3status, mejora i3blocks o polybar extra; usado como `status_command` y por `exec` de i3, con respaldo automático a i3status. |
 | `wallpaper` / `wp` | Gestor de fondo de pantalla con fzf y vista previa: pack incluido `deb4me0_…`/`deb4me1…`, imágenes propias con `--add RUTA`, `--list`, `--set`, `--restore` y modo fill/stretch/center; alias `wp`. También disponible como opción 7 del configurador. |
 | `deb4me-config-instalacion` | Configuración guiada (live o replicada): idioma/teclado, red/WiFi (delega en `deb4me-wifi`), STK, atajos unificados (`/usr/local/bin/atajos` + enlace `~/bin/atajos`, sin alias local), alias `wp`, gestor de archivos (Thunar/PCManFM/ranger), navegador (Firefox ESR/qutebrowser) y fondos de pantalla (elegir, añadir imágenes propias y listar). Se abre sola la 1ª sesión (`~/.config/deb4me/configurado`) y con `Win+c`. |
@@ -230,7 +230,9 @@ Además, `Win+Shift+p` en i3 gana `[a] atajos`, `[g] guías`, `[w] bienvenida`, 
 | Arranca el kernel pero se queda cargando | `quiet` oculta el error | Los menús ya no usan `quiet`; leer el mensaje en pantalla |
 | Arranca pero pide usuario/contraseña | Falló el autologin o se eligió entrar manualmente | Usuario `deb4me`, contraseña inicial `deb4me` (visible en el menú, bienvenida y `/etc/issue`) |
 | Arranca desde Ventoy sin menú | Ventoy usa `loopback.cfg` | Usar `boot/grub/loopback.cfg` (generado automáticamente) |
-| «No se encontró un medio de persistencia válido» | Falta partición ext4 con etiqueta exacta `persistence` o `persistence.conf` en su raíz | Arranca la opción normal y ejecuta `sudo deb4me-persistencia`; si añades la partición al USB de arranque, reinicia y elige 4. Persistencia |
+| «No se encontró un medio de persistencia válido» | Falta partición ext4 con etiqueta exacta `persistence` o `persistence.conf` en su raíz | Arranca la opción normal y ejecuta `sudo deb4me-persistencia`; si el asistente falla o quieres hacerlo a mano, `sudo deb4me-persistencia --manual /dev/sdX` o sigue los comandos de `GUIA-DE-INICIO.md`. Si añades la partición al USB de arranque, reinicia y elige 4. Persistencia |
+| El asistente de persistencia no crea la partición o da error | Tabla no escrita, partición no reconocida por el kernel o USB de arranque sin hueco | Revisa el error concreto (ya no muestra «Hecho» sin verificar tabla, partición, ext4, etiqueta y `persistence.conf`); usa `--manual /dev/sdX` para ver los comandos exactos o prepara un USB dedicado |
+| `deb4me-wifi` falla al seleccionar/conectar una red | SSID con caracteres especiales o contraseña incorrecta | Actualiza a la ISO 0.4.3 (parser de `nmcli`/`fzf` corregido); si persiste, prueba `nmcli --ask device wifi connect "NOMBRE"` o `nmtui` |
 | No aparece WiFi en un PC real (aunque en VM sí) | Falta firmware/driver o `rfkill` bloqueado | Ejecuta `deb4me-wifi --diagnostico`; en la ISO el firmware `non-free-firmware` ya va incluido. Revisa `sudo rfkill unblock all`, el interruptor físico/BIOS y `dmesg`; guía en `~/WIFI.md` |
 | GRUB dice `file not found` | Falta `/live/vmlinuz` o `/live/initrd.img` | `generar_menu.sh` crea los enlaces estables; verificar con `xorriso -indev ISO -find /live` |
 
@@ -238,9 +240,9 @@ Para verificar una ISO sin arrancarla:
 
 ```sh
 ./tests/validar.sh
-bash tests/revisar-iso.sh ../Deb4me-0.4.2-amd64.iso
-(cd .. && sha256sum -c Deb4me-0.4.2-amd64.iso.sha256)
-xorriso -indev ../Deb4me-0.4.2-amd64.iso -report_el_torito plain
+bash tests/revisar-iso.sh ../Deb4me-0.4.3-amd64.iso
+(cd .. && sha256sum -c Deb4me-0.4.3-amd64.iso.sha256)
+xorriso -indev ../Deb4me-0.4.3-amd64.iso -report_el_torito plain
 grep -iE 'samba|smbd|nmbd' build/binary/live/filesystem.packages || echo "Sin Samba"
 ```
 
@@ -258,6 +260,13 @@ que prueba reglas, falsos positivos y hooks reales en un repo git temporal aisla
 - **Excepciones sin filtrar datos:** lista local no versionada `tests/.datos-sensibles.local` (en `.gitignore`), variables `DEB4ME_*`, o marcador en línea `datos-sensibles:allow` (solo exime heurísticas, nunca tokens reales). El escáner nunca imprime el valor del secreto en el mensaje de bloqueo.
 
 ## 12. Historial de versiones
+
+### 0.4.3 — Persistencia verificada, fallback manual y WiFi corregido
+
+- **`deb4me-persistencia`**: la preparación automática ahora comprueba de verdad el resultado antes de decir «Hecho»: tabla `sfdisk` con inicio/tamaño esperados (parser corregido para rutas `/dev/sdX`), nodo de partición creado con `partx -a`/`partx -u`/`mknod` y geometría real del kernel, `mkfs.ext4`, etiqueta `persistence` y `persistence.conf` con `/ union`. Si algo falla, devuelve error real (con la salida de `sfdisk`/`mkfs`) y remite a `--manual`.
+- **Fallback manual**: nueva opción `sudo deb4me-persistencia --manual [DISCO]` con comandos paso a paso para terminal live: añadir partición de persistencia al USB de arranque en el espacio libre (sin borrar la ISO) o preparar un USB dedicado (borrando su contenido), con comprobaciones `lsblk`/`blkid`. Documentado en `docs/GUIA-DE-INICIO.md` (Casos A y B) y en las guías de configuración/arquitectura.
+- **WiFi**: corregido error al seleccionar red en `deb4me-wifi`. Se elimina `cut -d'│'` (fallaba con el separador UTF-8 y devolvía SSID vacío); el menú `fzf` usa tabulador + `--with-nth=1` y devuelve el SSID exacto, y el parsing de `nmcli -t` respeta escapes `\:`/`\\` y SSID con espacios, acentos o dos puntos. Conexión con `nmcli --wait 45` y mensajes de diagnóstico más claros.
+- **Versión**: `VERSION` = `0.4.3`; ISO objetivo `Deb4me-0.4.3-amd64.iso` + `.sha256`.
 
 ### 0.4.2 — WiFi real en PC, `atajos` unificado y auditoría ampliada
 

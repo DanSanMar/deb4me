@@ -102,7 +102,8 @@ deb4me-wifi --conectar "NOMBRE_RED"
 ```
 
 - Lista las redes, permite filtrar con `fzf`, pide la contraseña sin mostrarla
-  y verifica la conexión.
+  y verifica la conexión. Los SSID con espacios, acentos, barras o dos puntos se
+  pasan literalmente a NetworkManager (no se recortan ni se interpretan).
 - Para una **red oculta**, escribe su SSID en el buscador o elige la opción de
   SSID manual.
 - Redes abiertas: se conecta sin contraseña.
@@ -114,15 +115,21 @@ deb4me-wifi --conectar "NOMBRE_RED"
 
 ```sh
 nmcli device wifi list
-nmcli device wifi connect "NOMBRE_RED" --ask
+nmcli --ask device wifi connect "NOMBRE_RED"
+# o indicando interfaz y contraseña (sin dejarla en el historial si empiezas con espacio):
+nmcli --ask device wifi connect "NOMBRE_RED" ifname wlan0
 nmcli device status
 nmcli connection show
 ```
 
+Si `deb4me-wifi` muestra un error al conectar, revisa el mensaje de `nmcli`,
+prueba el mismo SSID con `nmcli ... --ask` y, si persiste, usa `nmtui` o
+`deb4me-wifi --diagnostico`.
+
 Para red oculta:
 
 ```sh
-nmcli device wifi connect "MI_RED_OCULTA" password --ask hidden yes
+nmcli --ask device wifi connect "MI_RED_OCULTA" hidden yes
 ```
 
 ### Interfaz de texto (nmtui)
