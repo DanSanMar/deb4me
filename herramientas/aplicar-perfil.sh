@@ -77,7 +77,7 @@ instalar_archivo() {
     if [ -f "$dst" ] && cmp -s "$src" "$dst"; then
         return 0
     fi
-    # En live con persistencia, no pisar configuración ya existente del usuario
+    # En vivo (DEB4ME_LIVE=1), no pisar configuración ya existente del usuario
     # (solo se actualiza /etc/deb4me/profile, que indica el perfil elegido).
     if [ "$LIVE_MODE" -eq 1 ] && [ "$forzar" -ne 1 ] && [ -e "$dst" ]; then
         case "$dst" in
@@ -131,8 +131,8 @@ cp_tree() {
         cp -a "$src/." "$dst/"
         return 0
     fi
-    # Live con persistencia: copiar solo lo que falte o siga siendo el valor por
-    # defecto del otro perfil; así se conservan los cambios del usuario.
+    # En vivo (DEB4ME_LIVE=1): copiar solo lo que falte o siga siendo el valor
+    # por defecto del otro perfil; así se conservan los cambios del usuario.
     (cd "$src" && find . -type d -print0) | while IFS= read -r -d '' d; do
         mkdir -p "$dst/$d"
     done
@@ -219,8 +219,8 @@ if [ "$VIVO" -eq 1 ] && command -v getent >/dev/null; then
                 fi
                 src="$ESPECIFICO/etc/skel/$f"
                 [ -f "$src" ] || src="$COMPARTIDO/etc/skel/$f"
-                # Live con persistencia: conservar archivos editados por el usuario;
-                # solo actualizar defaults intactos de otro perfil.
+                # En vivo (DEB4ME_LIVE=1): conservar archivos editados por el
+                # usuario; solo actualizar defaults intactos de otro perfil.
                 if [ "$LIVE_MODE" -eq 1 ] && [ -f "$HOME_USER/$f" ] \
                    && ! cmp -s "$src" "$HOME_USER/$f" \
                    && ! es_default_otro_perfil "$HOME_USER/$f" "${f#./}"; then

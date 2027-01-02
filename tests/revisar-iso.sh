@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # revisar-iso.sh — audita una ISO Deb4me (privacidad + estructura live).
 # Uso:
-#   ./tests/revisar-iso.sh /ruta/Deb4me-0.4.3-amd64.iso
+#   ./tests/revisar-iso.sh /ruta/Deb4me-0.5.0-amd64.iso
 #   ./tests/revisar-iso.sh /ruta/filesystem.squashfs
 # No requiere root. Usa temporales en disco y los limpia.
 
@@ -81,6 +81,11 @@ if [ -n "$ISO" ]; then
         else
             ok "$bn sin menú de instalación al disco"
         fi
+        if grep -qi 'persistence' "$f"; then
+            fail "$bn contiene modo persistencia (retirado en 0.5.0)"
+        else
+            ok "$bn sin modo persistencia"
+        fi
     done
     # perfil por defecto mínimo en isolinux
     if [ -f "$TMP/isolinux.cfg" ]; then
@@ -139,6 +144,7 @@ done <<'PATS'
 \.zsh_history$	historial zsh
 (^|/)system-connections/	conexiones NetworkManager guardadas
 deb4me-instalar	script instalador retirado
+deb4me-persistencia	herramienta de persistencia retirada
 (^|/)AGENTS\.md$	AGENTS.md
 PATS
 
@@ -214,28 +220,28 @@ else
     fail "contenido con datos personales o secretos"
 fi
 
-# Comprobar credenciales iniciales y aviso de persistencia en el rootfs
+# Comprobar credenciales iniciales y ausencia de persistencia en el rootfs
 if [ -f "$TMP/rootfs/etc/issue" ] && grep -q 'Contraseña inicial: deb4me' "$TMP/rootfs/etc/issue" \
    && [ -f "$TMP/rootfs/usr/lib/live/config/1160-deb4me" ] \
    && grep -q 'deb4me:deb4me' "$TMP/rootfs/usr/lib/live/config/1160-deb4me" \
    && grep -q '8Ab05sVQ4LLps' "$TMP/rootfs/usr/lib/live/config/1160-deb4me" \
-   && grep -q '/run/live/persistence' "$TMP/rootfs/usr/lib/live/config/1160-deb4me"; then
-    ok "rootfs con credenciales iniciales deb4me/deb4me y aviso de persistencia"
+   && ! grep -q '/run/live/persistence' "$TMP/rootfs/usr/lib/live/config/1160-deb4me" \
+   && ! grep -q '/run/deb4me/persistencia' "$TMP/rootfs/usr/lib/live/config/1160-deb4me"; then
+    ok "rootfs con credenciales iniciales deb4me/deb4me y sin persistencia"
 else
-    fail "rootfs sin credenciales iniciales o aviso de persistencia"
+    fail "rootfs sin credenciales iniciales o con restos de persistencia"
 fi
 
-if [ -x "$TMP/rootfs/usr/local/bin/deb4me-persistencia" ] \
-   && grep -q 'persistence.conf' "$TMP/rootfs/usr/local/bin/deb4me-persistencia" \
-   && grep -q 'mkfs.ext4' "$TMP/rootfs/usr/local/bin/deb4me-persistencia" \
-   && grep -q -- '--manual' "$TMP/rootfs/usr/local/bin/deb4me-persistencia" \
-   && grep -q 'partx -a' "$TMP/rootfs/usr/local/bin/deb4me-persistencia" \
-   && grep -q 'verificar_persistencia' "$TMP/rootfs/usr/local/bin/deb4me-persistencia" \
-   && grep -q 'deb4me-persistencia' "$TMP/rootfs/usr/local/bin/bienvenida" \
-   && grep -q 'deb4me-persistencia' "$TMP/rootfs/usr/local/bin/deb4me-session"; then
-    ok "rootfs con deb4me-persistencia verificado y fallback --manual, integrado en bienvenida y sesión"
+if [ ! -e "$TMP/rootfs/usr/local/bin/deb4me-persistencia" ] \
+   && [ -x "$TMP/rootfs/usr/local/bin/bienvenida" ] \
+   && ! grep -q 'deb4me-persistencia' "$TMP/rootfs/usr/local/bin/bienvenida" \
+   && ! grep -q '/run/deb4me/persistencia' "$TMP/rootfs/usr/local/bin/bienvenida" \
+   && [ -x "$TMP/rootfs/usr/local/bin/deb4me-session" ] \
+   && ! grep -q 'deb4me-persistencia' "$TMP/rootfs/usr/local/bin/deb4me-session" \
+   && ! grep -q '/run/deb4me/persistencia' "$TMP/rootfs/usr/local/bin/deb4me-session"; then
+    ok "rootfs sin herramienta de persistencia ni avisos de persistencia en bienvenida/sesión"
 else
-    fail "rootfs sin deb4me-persistencia actualizado o sin integrar en bienvenida/sesión"
+    fail "rootfs conserva restos del modo persistencia"
 fi
 
 if [ -x "$TMP/rootfs/usr/local/bin/deb4me-wifi" ] \
@@ -280,7 +286,6 @@ for need in \
     squashfs-root/usr/sbin/lightdm \
     squashfs-root/usr/local/bin/wallpaper \
     squashfs-root/usr/local/bin/atajos \
-    squashfs-root/usr/local/bin/deb4me-persistencia \
     squashfs-root/usr/local/bin/deb4me-wifi \
     squashfs-root/usr/local/share/doc/deb4me/WIFI.md \
     squashfs-root/usr/local/share/deb4me/stk/stk.sh; do

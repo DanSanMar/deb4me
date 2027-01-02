@@ -37,10 +37,7 @@ fi
 # Comando del lanzador según el modo de arranque
 MODO=""
 if [ -d /run/live ] || grep -q 'boot=live' /proc/cmdline 2>/dev/null; then
-    # Si se pidió persistencia y live-boot no encontró medio válido, avisar siempre.
-    if [ -r /run/deb4me/persistencia ] && [ "$(cat /run/deb4me/persistencia 2>/dev/null)" = "fallida" ]; then
-        MODO="persistencia"
-    elif [ -x /usr/local/bin/bienvenida ] && [ ! -f "$HOME/.config/bienvenida/visto" ]; then
+    if [ -x /usr/local/bin/bienvenida ] && [ ! -f "$HOME/.config/bienvenida/visto" ]; then
         # Se muestra en cada arranque hasta elegir "No volver a mostrar".
         MODO="bienvenida"
     fi
@@ -63,9 +60,6 @@ lanzar_en_terminal() {
 case "$MODO" in
     configuracion)
         lanzar_en_terminal '/usr/local/bin/deb4me-config-instalacion; rc=$?; printf "\n[deb4me] Configuración terminada (código %s).\n" "$rc"; if [ "$rc" -ne 0 ]; then printf "[deb4me] Registro: %s/.local/state/deb4me/configuracion.log\n" "$HOME"; fi; printf "Pulsa Enter para cerrar..."; read -r _'
-        ;;
-    persistencia)
-        lanzar_en_terminal 'printf "\n[deb4me] Has arrancado con la opción Persistencia,\npero NO se encontró un medio de persistencia válido.\n\nLos cambios de esta sesión NO se guardarán.\n\nPrepara el USB con una partición ext4 etiquetada \"persistence\"\ny un archivo persistence.conf en su raíz (por ejemplo: / union).\nVer ~/GUIA-DE-INICIO.md.\n\n"; if [ -x /usr/local/bin/deb4me-persistencia ]; then printf "Pulsa Enter para abrir el asistente de persistencia (sudo deb4me-persistencia)..."; read -r _; sudo /usr/local/bin/deb4me-persistencia; printf "\nPulsa Enter para continuar..."; read -r _; else printf "Comando: sudo deb4me-persistencia\n\nPulsa Enter para continuar..."; read -r _; fi; if [ ! -f "$HOME/.config/bienvenida/visto" ] && [ -x /usr/local/bin/bienvenida ]; then exec /usr/local/bin/bienvenida; fi'
         ;;
     bienvenida)
         lanzar_en_terminal 'exec /usr/local/bin/bienvenida'

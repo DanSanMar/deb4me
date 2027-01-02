@@ -4,7 +4,7 @@
 # (Thunar, PCManFM o ranger), navegador (Firefox ESR o qutebrowser) y
 # fondos de pantalla (galería Deb4me + imágenes propias con `wp`).
 # En un sistema instalado al terminar crea ~/.config/deb4me/configurado.
-# En modo live los cambios se pierden al reiniciar salvo persistencia USB.
+# En modo live los cambios se pierden al reiniciar (la ISO no guarda datos).
 #
 # Uso: deb4me-config-instalacion [--marcar|--estado|--help]
 
@@ -579,7 +579,7 @@ menu_principal() {
     while true; do
         limpiar
         printf '%sDeb4me — Configuración inicial%s\n' "$TITULO_ON" "$TITULO_OFF"
-        printf '\nAjusta tu sistema Deb4me en vivo (con persistencia USB los cambios se conservan).\n\n'
+        printf '\nAjusta tu sistema Deb4me en vivo (los cambios se pierden al reiniciar).\n\n'
         menu="$(cat <<EOF
 1. ${ATAJO_ON}Idioma y teclado${ATAJO_OFF} · es/en/fr/de/pt u otro
 2. ${ATAJO_ON}Red / WiFi${ATAJO_OFF} · deb4me-wifi (diagnóstico, firmware y conexión)

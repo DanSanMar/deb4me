@@ -29,23 +29,8 @@ opciones() {
 6. ${ATAJO_ON}Abrir guías${ATAJO_OFF} · inicio, atajos y configuración
 7. ${ATAJO_ON}Abrir STK${ATAJO_OFF} · gestor general del sistema
 8. ${ATAJO_ON}Extras opcionales${ATAJO_OFF} · Thunar/PCManFM y Firefox ESR/qutebrowser
-9. ${ATAJO_ON}Persistencia USB${ATAJO_OFF} · estado, requisitos y preparar USB
-10. ${ATAJO_ON}✓ No volver a mostrar${ATAJO_OFF} · crea el marcador
+9. ${ATAJO_ON}✓ No volver a mostrar${ATAJO_OFF} · crea el marcador
 EOF
-}
-
-estado_persistencia() {
-    if [ -r /run/deb4me/persistencia ]; then
-        case "$(cat /run/deb4me/persistencia 2>/dev/null)" in
-            activa)  printf 'activa (se guardan los cambios en el USB)' ;;
-            fallida) printf 'FALLIDA (los cambios de esta sesión no se guardarán)' ;;
-            *)       printf 'desconocida' ;;
-        esac
-    elif [ -d /run/live ] || grep -q 'boot=live' /proc/cmdline 2>/dev/null; then
-        printf 'no activada (los cambios se pierden al apagar)'
-    else
-        printf 'no aplica (sistema instalado)'
-    fi
 }
 
 detalle() {
@@ -89,13 +74,10 @@ detalle() {
            printf 'También: %sWin + Shift + p%s → %sn%s y %snmtui%s.\n' "$ATAJO_ON" "$ATAJO_OFF" "$ATAJO_ON" "$ATAJO_OFF" "$ATAJO_ON" "$ATAJO_OFF" ;;
         5) printf '%sContraseña y autologin%s\n\n' "$TITULO_ON" "$TITULO_OFF"
            printf 'Usuario live: %sdeb4me%s\n' "$ATAJO_ON" "$ATAJO_OFF"
-           printf 'Contraseña inicial: %sdeb4me%s (cámbiala cuando quieras)\n' "$ATAJO_ON" "$ATAJO_OFF"
-           printf 'Persistencia: %s%s%s\n' "$ATAJO_ON" "$(estado_persistencia)" "$ATAJO_OFF"
+           printf 'Contraseña inicial: %sdeb4me%s\n' "$ATAJO_ON" "$ATAJO_OFF"
            printf 'Cambiar la contraseña del usuario: %spasswd%s\n' "$ATAJO_ON" "$ATAJO_OFF"
-           printf 'Con persistencia completa (/ union) el cambio se conserva;\n'
-           printf 'en modo live normal se reinicia a la contraseña inicial.\n'
-           printf 'Si la persistencia falla o quieres preparar el USB: %ssudo deb4me-persistencia%s\n\n' \
-               "$ATAJO_ON" "$ATAJO_OFF"
+           printf 'Modo live sin persistencia: los cambios de esta sesión\n'
+           printf '(contraseña, WiFi, archivos) se pierden al reiniciar.\n\n'
            printf 'El autologin está en /etc/lightdm/lightdm.conf:\n'
            printf '  %ssudo micro /etc/lightdm/lightdm.conf%s\n' "$ATAJO_ON" "$ATAJO_OFF"
            printf 'Para desactivarlo, comenta %sautologin-user=deb4me%s.\n' "$ATAJO_ON" "$ATAJO_OFF" ;;
@@ -119,17 +101,7 @@ detalle() {
            printf 'i3blocks (perfil, teclado, red, disco, hora) o polybar como extra superior.\n'
            printf 'Cambiar con: %sdeb4me-barra show%s · ver: %sdeb4me-barra --help%s\n' \
                "$ATAJO_ON" "$ATAJO_OFF" "$ATAJO_ON" "$ATAJO_OFF" ;;
-        9) printf '%sPersistencia USB%s\n\n' "$TITULO_ON" "$TITULO_OFF"
-           printf 'Estado actual: %s%s%s\n\n' "$ATAJO_ON" "$(estado_persistencia)" "$ATAJO_OFF"
-           printf 'La opción 4. Persistencia del menú de arranque NO formatea el USB:\n'
-           printf 'solo busca una partición ext4 con etiqueta exacta "persistence"\n'
-           printf 'y un archivo persistence.conf en su raíz con la línea: / union\n\n'
-           printf 'Requisitos: USB de 2 GB o más (recomendado 8 GB), partición libre\n'
-           printf 'de al menos 512 MiB (recomendado varios GB). No hacen falta carpetas.\n\n'
-           printf 'Preparar o diagnosticar (pide confirmación): %ssudo deb4me-persistencia%s\n' \
-               "$ATAJO_ON" "$ATAJO_OFF"
-           printf 'Si añades la partición al USB de arranque, reinicia y elige 4. Persistencia.\n' ;;
-        10) printf '%sNo volver a mostrar%s\n\n' "$TITULO_ON" "$TITULO_OFF"
+        9) printf '%sNo volver a mostrar%s\n\n' "$TITULO_ON" "$TITULO_OFF"
            printf 'Crea %s y no se abre automáticamente al entrar a i3.\n' "$MARCA"
            printf 'Puedes volver a abrirla cuando quieras con %sbienvenida --force%s.\n' "$ATAJO_ON" "$ATAJO_OFF" ;;
     esac
@@ -161,15 +133,7 @@ EOF
 
 menu_principal() {
     local sel cabecera
-    cabecera="Usuario: deb4me · Contraseña inicial: deb4me"
-    if [ -r /run/deb4me/persistencia ]; then
-        case "$(cat /run/deb4me/persistencia 2>/dev/null)" in
-            activa)  cabecera="$cabecera · Persistencia: activa" ;;
-            fallida) cabecera="$cabecera · Persistencia: FALLIDA" ;;
-        esac
-    elif [ -d /run/live ] || grep -q 'boot=live' /proc/cmdline 2>/dev/null; then
-        cabecera="$cabecera · Persistencia: no activada"
-    fi
+    cabecera="Usuario: deb4me · Contraseña inicial: deb4me · Live sin persistencia"
     cabecera="$cabecera · Esc: salir"
     while true; do
         sel=$(opciones | fzf --ansi --reverse --height='85%' --border=rounded \
@@ -186,16 +150,11 @@ menu_principal() {
                else
                    i3-sensible-terminal -e nmtui
                fi ;;
-            5) i3-sensible-terminal -e sh -c 'printf "Usuario: deb4me\\nContraseña inicial: deb4me (si no la has cambiado)\\n\\n"; passwd; printf "\\nSi cambias la contraseña, usa persistencia completa (/ union) para conservarla.\\nAutologin: /etc/lightdm/lightdm.conf\\n"; read -r _' ;;
+            5) i3-sensible-terminal -e sh -c 'printf "Usuario: deb4me\\nContraseña inicial: deb4me (si no la has cambiado)\\n\\n"; passwd; printf "\\nModo live sin persistencia: los cambios se pierden al reiniciar.\\nAutologin: /etc/lightdm/lightdm.conf\\n"; read -r _' ;;
             6) deb4me-guias ;;
             7) stk --directo ;;
             8) exec deb4me-extras ;;
-            9) if command -v deb4me-persistencia >/dev/null 2>&1; then
-                   i3-sensible-terminal -e sh -c 'sudo deb4me-persistencia; printf "\nPulsa Enter para cerrar..."; read -r _'
-               else
-                   aviso "deb4me-persistencia no está instalado"
-               fi ;;
-            10) mkdir -p "${MARCA%/*}"; : > "$MARCA"; aviso "Marcador creado. Hasta luego."; break ;;
+            9) mkdir -p "${MARCA%/*}"; : > "$MARCA"; aviso "Marcador creado. Hasta luego."; break ;;
         esac
     done
 }

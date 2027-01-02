@@ -67,59 +67,29 @@ if sh -n "$REPO/herramientas/deb4me-session" 2>/dev/null \
    && grep -q '\.config/deb4me/configurado' "$REPO/herramientas/deb4me-session" \
    && grep -q 'exec /usr/local/bin/bienvenida' "$REPO/herramientas/deb4me-session" \
    && grep -q '\.config/bienvenida/visto' "$REPO/herramientas/deb4me-session" \
-   && grep -q '/run/deb4me/persistencia' "$REPO/herramientas/deb4me-session" \
-   && grep -q 'deb4me-persistencia' "$REPO/herramientas/deb4me-session" \
+   && ! grep -q '/run/deb4me/persistencia' "$REPO/herramientas/deb4me-session" \
+   && ! grep -q 'deb4me-persistencia' "$REPO/herramientas/deb4me-session" \
+   && ! grep -q 'persistence' "$REPO/herramientas/deb4me-session" \
    && grep -q 'command -v xterm' "$REPO/herramientas/deb4me-session"; then
-    ok 'deb4me-session: teclado XKB, bienvenida en live (hasta No volver a mostrar), aviso de persistencia con asistente y wizard instalado (sin instalador al disco)'
+    ok 'deb4me-session: teclado XKB, bienvenida en live (hasta No volver a mostrar), sin persistencia y wizard instalado (sin instalador al disco)'
 else fail 'deb4me-session: flujos de arranque'; fi
 
-# 3b2b. deb4me-persistencia: diagnóstico y preparación de persistencia USB
-PERSIST="$REPO/herramientas/deb4me-persistencia"
-AYUDA_PERSIST="$(LC_ALL=C "$PERSIST" --ayuda 2>/dev/null || true)"
-ESTADO_PERSIST="$(LC_ALL=C "$PERSIST" --estado 2>/dev/null || true)"
-MANUAL_PERSIST="$(LC_ALL=C "$PERSIST" --manual 2>/dev/null || true)"
-PARSER_PERSIST="$(bash -c '
-    source "$1"
-    sfdisk() {
-        printf "%s\n" \
-            "label: dos" \
-            "/dev/sdb1 : start= 64, size= 2630816, type=0, bootable" \
-            "/dev/sdb3 : start= 2630880, size= 5756928, type=83"
-    }
-    datos_particion_sfdisk /dev/sdb /dev/sdb3
-' _ "$PERSIST" 2>/dev/null || true)"
-if [ -x "$PERSIST" ] \
-   && bash -n "$PERSIST" 2>/dev/null \
-   && grep -q 'persistence.conf' "$PERSIST" \
-   && grep -q 'mkfs.ext4' "$PERSIST" \
-   && grep -q 'sfdisk' "$PERSIST" \
-   && grep -q '/ union' "$PERSIST" \
-   && grep -q 'MIN_LIBRE_MIB=512' "$PERSIST" \
-   && grep -q 'BORRAR' "$PERSIST" \
-   && grep -q -- '--manual' "$PERSIST" \
-   && grep -q 'partx -a' "$PERSIST" \
-   && grep -q 'verificar_persistencia' "$PERSIST" \
-   && grep -q 'datos_particion_sfdisk' "$PERSIST" \
-   && [ "$PARSER_PERSIST" = '2630880|5756928' ] \
-   && grep -q 'sfdisk --append' <<< "$MANUAL_PERSIST" \
-   && grep -q 'persistence.conf' <<< "$MANUAL_PERSIST" \
-   && grep -q 'Instrucciones manuales' <<< "$MANUAL_PERSIST" \
-   && ! grep -qE '(^|[^a-z])(parted|gdisk|sgdisk)([^a-z]|$)' "$PERSIST" \
-   && grep -q 'Persistencia USB' "$REPO/herramientas/bienvenida" \
-   && grep -qE '10\. .*No volver a mostrar' "$REPO/herramientas/bienvenida" \
-   && grep -q 'sudo deb4me-persistencia' "$REPO/herramientas/bienvenida" \
-   && grep -q 'deb4me-persistencia' "$REPO/docs/GUIA-DE-INICIO.md" \
-   && grep -q '2 GB' "$REPO/docs/GUIA-DE-INICIO.md" \
-   && grep -q '512 MiB' "$REPO/docs/GUIA-DE-INICIO.md" \
-   && grep -q 'Prepararla a mano desde la terminal' "$REPO/docs/GUIA-DE-INICIO.md" \
-   && grep -q 'sfdisk --append' "$REPO/docs/GUIA-DE-INICIO.md" \
-   && grep -q -- '--manual' <<< "$AYUDA_PERSIST" \
-   && grep -q 'persistence.conf' <<< "$AYUDA_PERSIST" \
-   && grep -q 'Requisitos mínimos' <<< "$ESTADO_PERSIST" \
-   && LC_ALL=C "$PERSIST" --listar >/dev/null 2>&1 \
-   && ! "$PERSIST" --preparar /dev/disco-inexistente >/dev/null 2>&1; then
-    ok 'deb4me-persistencia (diagnóstico, requisitos, preparación verificada, fallback manual, sin parted; integrado en bienvenida y guía)'
-else fail 'deb4me-persistencia / integración en bienvenida y guía'; fi
+# 3b2b. Modo persistencia retirado (release live-only en 0.5.0)
+PERSIST_OK=1
+[ ! -e "$REPO/herramientas/deb4me-persistencia" ] || PERSIST_OK=0
+if grep -rqE 'deb4me-persistencia|/run/deb4me/persistencia|/run/live/persistence' \
+    "$REPO/herramientas" "$REPO/config" "$REPO/perfiles" 2>/dev/null; then
+    PERSIST_OK=0
+fi
+grep -qE 'persistence($|[[:space:]])' "$REPO/herramientas/generar_menu.sh" && PERSIST_OK=0
+grep -q 'deb4me-persistencia' "$REPO/README.md" "$REPO/docs/GUIA-DE-INICIO.md" "$REPO/docs/CONFIGURACION.md" "$REPO/docs/WIFI.md" && PERSIST_OK=0
+grep -q 'Persistencia USB\|Persistencia en USB' "$REPO/README.md" "$REPO/docs/GUIA-DE-INICIO.md" "$REPO/docs/CONFIGURACION.md" && PERSIST_OK=0
+grep -qE '^9\. .*No volver a mostrar' "$REPO/herramientas/bienvenida" || PERSIST_OK=0
+grep -q 'NO volver\|No volver a mostrar' "$REPO/herramientas/bienvenida" || PERSIST_OK=0
+grep -q 'Deb4me-0.5.0-amd64.iso' "$REPO/docs/GUIA-DE-INICIO.md" || PERSIST_OK=0
+if [ "$PERSIST_OK" -eq 1 ]; then
+    ok 'modo persistencia retirado (sin herramienta, menú, aviso de sesión ni documentación activa)'
+else fail 'quedan restos del modo persistencia'; fi
 
 # 3b2c. deb4me-wifi: asistente/diagnóstico WiFi, guía y paquetes de firmware
 WIFI="$REPO/herramientas/deb4me-wifi"
@@ -161,6 +131,7 @@ grep -q 'deb4me-wifi' "$REPO/herramientas/bienvenida" || WIFI_OK=0
 grep -q 'deb4me-wifi' "$REPO/herramientas/deb4me-config-instalacion" || WIFI_OK=0
 grep -q 'deb4me-wifi' "$REPO/herramientas/deb4me-configurar" || WIFI_OK=0
 grep -q 'WIFI.md' "$REPO/build.sh" || WIFI_OK=0
+grep -q 'usr/local/share/doc/deb4me' "$REPO/build.sh" || WIFI_OK=0
 grep -q 'WIFI.md' "$REPO/herramientas/aplicar-perfil.sh" || WIFI_OK=0
 grep -q -- '--archive-areas "main non-free-firmware"' "$REPO/build.sh" || WIFI_OK=0
 for pkg in firmware-iwlwifi firmware-realtek firmware-atheros firmware-brcm80211 \
@@ -186,7 +157,8 @@ if sh -n "$REPO/config/includes.chroot/usr/lib/live/config/1160-deb4me" 2>/dev/n
    && ! grep -q 'deb4me.install' "$REPO/config/includes.chroot/usr/lib/live/config/1160-deb4me" \
    && grep -q 'deb4me:deb4me' "$REPO/config/includes.chroot/usr/lib/live/config/1160-deb4me" \
    && grep -q '8Ab05sVQ4LLps' "$REPO/config/includes.chroot/usr/lib/live/config/1160-deb4me" \
-   && grep -q '/run/live/persistence' "$REPO/config/includes.chroot/usr/lib/live/config/1160-deb4me" \
+   && ! grep -q '/run/live/persistence' "$REPO/config/includes.chroot/usr/lib/live/config/1160-deb4me" \
+   && ! grep -q '/run/deb4me/persistencia' "$REPO/config/includes.chroot/usr/lib/live/config/1160-deb4me" \
    && grep -q 'cat > "\$LIGHTDM" <<' "$REPO/config/includes.chroot/usr/lib/live/config/1160-deb4me" \
    && grep -q 'NOPASSWD' "$REPO/config/includes.chroot/etc/sudoers.d/deb4me" \
    && grep -q 'chmod 440' "$REPO/build.sh" \
@@ -199,7 +171,7 @@ if sh -n "$REPO/config/includes.chroot/usr/lib/live/config/1160-deb4me" 2>/dev/n
    && grep -q 'Contraseña inicial: deb4me' "$REPO/config/includes.chroot/etc/issue" \
    && grep -q 'es_default_otro_perfil' "$REPO/herramientas/aplicar-perfil.sh" \
    && grep -q 'LIVE_MODE' "$REPO/herramientas/aplicar-perfil.sh"; then
-    ok 'hook live-config + build.sh (credenciales visibles, lightdm con autologin, persistencia avisada, live sin instalador, skel visible y sudoers 0440)'
+    ok 'hook live-config + build.sh (credenciales visibles, lightdm con autologin, sin persistencia, live sin instalador, skel visible y sudoers 0440)'
 else fail 'hook live-config / build.sh'; fi
 
 # 3b4. Asistente post-instalación corregido
@@ -300,7 +272,7 @@ for f in VERSION README.md \
          config/package-lists/deb4me.base.list.chroot \
          paquetes-sistema/base.list \
          herramientas/deb4me-session herramientas/deb4me-config-instalacion \
-         herramientas/deb4me-wifi herramientas/deb4me-persistencia \
+         herramientas/deb4me-wifi \
          tests/revisar-iso.sh \
          docs/ARQUITECTURA.md docs/ATAJOS.md docs/CONFIGURACION.md docs/GUIA-DE-INICIO.md \
          docs/WIFI.md; do
@@ -308,7 +280,7 @@ for f in VERSION README.md \
 done
 # Versión esperada de esta release (referencias coherentes en la documentación)
 VERSION_REPO="$(tr -d '[:space:]' < "$REPO/VERSION")"
-if [ "$VERSION_REPO" = "0.4.3" ] \
+if [ "$VERSION_REPO" = "0.5.0" ] \
    && grep -q "Deb4me-${VERSION_REPO}-amd64.iso" "$REPO/docs/GUIA-DE-INICIO.md" \
    && grep -q "Deb4me-${VERSION_REPO}-amd64.iso" "$REPO/docs/ARQUITECTURA.md"; then
     ok "VERSION = $VERSION_REPO coherente con la documentación"
@@ -410,12 +382,11 @@ if "$REPO/herramientas/generar_menu.sh" "$TMP/binary" >/dev/null 2>&1 \
    && grep -q 'nomodeset' "$TMP/binary/isolinux/isolinux.cfg" \
    && grep -q 'deb4me / deb4me' "$TMP/binary/boot/grub/grub.cfg" \
    && grep -q 'usuario: deb4me / clave: deb4me' "$TMP/binary/isolinux/isolinux.cfg" \
-   && grep -qE '^    linux  .* persistence$' "$TMP/binary/boot/grub/grub.cfg" \
-   && grep -qE '^    APPEND .* persistence$' "$TMP/binary/isolinux/isolinux.cfg" \
-   && ! grep -q 'persistence-media=' "$TMP/binary/boot/grub/grub.cfg" \
-   && ! grep -E 'persistence$' "$TMP/binary/boot/grub/grub.cfg" | grep -q 'deb4me.profile=' \
+   && ! grep -qi 'persistence' "$TMP/binary/boot/grub/grub.cfg" \
+   && ! grep -qi 'persistence' "$TMP/binary/isolinux/isolinux.cfg" \
+   && ! grep -qi 'persistence' "$TMP/binary/boot/grub/loopback.cfg" \
    && ! grep -q '^search ' "$TMP/binary/boot/grub/loopback.cfg"; then
-    ok 'generar_menu.sh (GRUB + Syslinux + loopback; live-only, mínimo por defecto, credenciales visibles, persistencia estándar, modo seguro nomodeset, sin instalador)'
+    ok 'generar_menu.sh (GRUB + Syslinux + loopback; live-only sin persistencia, 3 opciones, mínimo por defecto, credenciales visibles, modo seguro nomodeset, sin instalador)'
 else fail 'generar_menu.sh'; fi
 
 # 7b. Todo módulo .c32 / fondo referenciado debe existir en isolinux/
@@ -508,19 +479,17 @@ if command -v mksquashfs >/dev/null 2>&1 && command -v unsquashfs >/dev/null 2>&
     printf '#!/bin/sh\nexit 0\n' > "$TMP/sqclean/usr/sbin/lightdm"
     printf '#!/bin/sh\nexit 0\n' > "$TMP/sqclean/usr/local/bin/wallpaper"
     printf '#!/bin/sh\nexit 0\n' > "$TMP/sqclean/usr/local/bin/atajos"
-    printf '#!/bin/sh\n# persistence.conf mkfs.ext4 / union --manual partx -a verificar_persistencia\nexit 0\n' > "$TMP/sqclean/usr/local/bin/deb4me-persistencia"
-    printf '#!/bin/sh\n# deb4me-persistencia deb4me-wifi\nexit 0\n' > "$TMP/sqclean/usr/local/bin/bienvenida"
-    printf '#!/bin/sh\n# deb4me-persistencia\nexit 0\n' > "$TMP/sqclean/usr/local/bin/deb4me-session"
+    printf '#!/bin/sh\n# deb4me-wifi\nexit 0\n' > "$TMP/sqclean/usr/local/bin/bienvenida"
+    printf '#!/bin/sh\n# deb4me-session\nexit 0\n' > "$TMP/sqclean/usr/local/bin/deb4me-session"
     printf '#!/bin/sh\n# deb4me-wifi rfkill nmtui with-nth=1\nexit 0\n' > "$TMP/sqclean/usr/local/bin/deb4me-wifi"
     printf '#!/bin/sh\n# deb4me-wifi\nexit 0\n' > "$TMP/sqclean/usr/local/bin/deb4me-config-instalacion"
     chmod 755 "$TMP/sqclean/usr/local/bin/atajos" \
-              "$TMP/sqclean/usr/local/bin/deb4me-persistencia" \
               "$TMP/sqclean/usr/local/bin/bienvenida" \
               "$TMP/sqclean/usr/local/bin/deb4me-session" \
               "$TMP/sqclean/usr/local/bin/deb4me-wifi" \
               "$TMP/sqclean/usr/local/bin/deb4me-config-instalacion"
     printf '#!/bin/sh\nexit 0\n' > "$TMP/sqclean/usr/local/share/deb4me/stk/stk.sh"
-    printf '#!/bin/sh\n# 8Ab05sVQ4LLps deb4me:deb4me /run/live/persistence\nexit 0\n' > "$TMP/sqclean/usr/lib/live/config/1160-deb4me"
+    printf '#!/bin/sh\n# 8Ab05sVQ4LLps deb4me:deb4me\nexit 0\n' > "$TMP/sqclean/usr/lib/live/config/1160-deb4me"
     printf 'Deb4me live\nUsuario: deb4me\nContraseña inicial: deb4me\n' > "$TMP/sqclean/etc/issue"
     mksquashfs "$TMP/sqclean" "$TMP/clean.squashfs" -all-root -noappend -quiet >/dev/null 2>&1
     cp -a "$TMP/sqclean" "$TMP/sqbad"

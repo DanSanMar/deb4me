@@ -83,18 +83,15 @@ Gestor de fondo de pantalla con fzf y vista previa ANSI (sin dependencias extra)
 - Atajos: alias de terminal `wp` (`alias wp="wallpaper"` en `~/.zshrc` y en `.bashrc` tras el configurador), `Win+Shift+w` y `Win+Shift+p` → `[f]ondo`; también aparece como atajo ejecutable `wallpaper` en `atajos`.
 
 ### `bienvenida`
-Guía de iniciación con fzf en la ISO viva; se abre en cada arranque hasta marcar «No volver a mostrar» (`~/.config/bienvenida/visto`). Muestra el usuario `deb4me` y la contraseña inicial `deb4me` (cambiable con `passwd`) y el estado de la persistencia. Su opción **4. Red y WiFi** abre `deb4me-wifi` y la **9. Persistencia USB** abre `sudo deb4me-persistencia`. Reabrir con `bienvenida --force`.
-
-### `deb4me-persistencia`
-Diagnóstico y preparación de la persistencia USB. Sin opciones muestra el estado, los requisitos y un asistente para preparar un USB; `--estado` solo diagnostica (cmdline, `/proc/mounts`, particiones `persistence`, `persistence.conf`), `--listar` enumera los USB y su espacio libre y `--preparar [DISCO]` prepara uno con confirmación. Con espacio libre añade una partición ext4 etiquetada `persistence` y `persistence.conf` (`/ union`) sin borrar lo existente, incluso en el USB de arranque (se activa al reiniciar); sin espacio libre solo borra un USB que no sea el de arranque tras escribir `BORRAR`. Verifica la tabla escrita, que el kernel reconozca la partición con el tamaño esperado, ext4, la etiqueta y `persistence.conf` antes de informar de éxito. `--manual [DISCO]` muestra instrucciones y comandos manuales paso a paso para hacerlo desde una terminal en modo live. Usa `sfdisk`, `mkfs.ext4`, `partx`, `blockdev` y utilidades ya presentes en la ISO (sin `parted`).
+Guía de iniciación con fzf en la ISO viva; se abre en cada arranque hasta marcar «No volver a mostrar» (`~/.config/bienvenida/visto`). Muestra el usuario `deb4me`, la contraseña inicial `deb4me` (cambiable con `passwd`) y recuerda que el modo live no guarda cambios. Su opción **4. Red y WiFi** abre `deb4me-wifi`. Reabrir con `bienvenida --force`.
 
 ### `deb4me-session` y `deb4me.desktop`
 LightDM usa `user-session=deb4me`, que ejecuta `/usr/local/bin/deb4me-session` (no `~/.xsession`, que LightDM ignora). La sesión carga `/etc/deb4me/profile`, arranca i3 y lanza en una terminal:
-- En la ISO viva: `bienvenida` mientras no exista `~/.config/bienvenida/visto`; si la persistencia estaba pedida pero falló, muestra primero un aviso que permite abrir `sudo deb4me-persistencia` con Enter. La opción 4 de la bienvenida abre `deb4me-wifi`.
+- En la ISO viva: `bienvenida` mientras no exista `~/.config/bienvenida/visto`. La opción 4 de la bienvenida abre `deb4me-wifi`.
 - En un sistema Debian donde se haya replicado Deb4me: `deb4me-config-instalacion` si no existe `~/.config/deb4me/configurado`.
 
 ### `deb4me-config-instalacion`
-Configuración guiada (live o sistema con Deb4me replicado): idioma/teclado, red/WiFi (delega en `deb4me-wifi`), atajos (`/usr/local/bin/atajos` canónico + enlace `~/bin/atajos`, sin alias local; `~/ATAJOS.md` y `~/.config/atajos/custom.md`), alias `wp` en `.zshrc`/`.bashrc`, elección de gestor de archivos (Thunar, PCManFM o ranger), navegador (Firefox ESR o qutebrowser) y fondos de pantalla. En live los cambios se conservan solo con persistencia USB. Se abre con `Win+c`.
+Configuración guiada (live o sistema con Deb4me replicado): idioma/teclado, red/WiFi (delega en `deb4me-wifi`), atajos (`/usr/local/bin/atajos` canónico + enlace `~/bin/atajos`, sin alias local; `~/ATAJOS.md` y `~/.config/atajos/custom.md`), alias `wp` en `.zshrc`/`.bashrc`, elección de gestor de archivos (Thunar, PCManFM o ranger), navegador (Firefox ESR o qutebrowser) y fondos de pantalla. En live los cambios se pierden al reiniciar. Se abre con `Win+c`.
 
 ### `deb4me-barra`
 Gestiona la barra de estado: `deb4me-barra set base|i3blocks|polybar`, `show` y los modos internos `status`/`auto` usados por i3. `base` usa i3bar + i3status, `i3blocks` usa i3bar + i3blocks, y `polybar` añade una barra superior complementaria dejando i3bar de respaldo; si el programa o la configuración no están disponibles, vuelve a i3status.
@@ -108,7 +105,7 @@ Wrapper de STK sin parchear. Ofrece «Abrir STK» y un menú «Entorno» (atajos
 ### `aplicar-perfil.sh` y `replicar.sh`
 Aplican la configuración sobre un rootfs o un sistema vivo:
 
-- En **sistema vivo (`DEST=/`)** no tocan `/etc/lightdm/lightdm.conf`, `/etc/sudoers.d`, Samba, particiones ni el shell del usuario. En live con `DEB4ME_LIVE=1` conservan los archivos existentes editados por el usuario (solo actualizan defaults intactos de otro perfil y `/etc/deb4me/profile`).
+- En **sistema vivo (`DEST=/`)** no tocan `/etc/lightdm/lightdm.conf`, `/etc/sudoers.d`, Samba, particiones ni el shell del usuario. Con `DEB4ME_LIVE=1` conservan los archivos existentes editados por el usuario durante la sesión (solo actualizan defaults intactos de otro perfil y `/etc/deb4me/profile`).
 - **Respaldan** cada archivo sobrescrito en `/var/backups/deb4me-<fecha>/`.
 - `--dry-run` muestra todos los cambios sin escribir nada.
 - Se valida con `bash -n`, `zsh -n` e `i3 -C`.

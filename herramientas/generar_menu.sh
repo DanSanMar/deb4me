@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # generar_menu.sh — escribe los menús GRUB (UEFI/ISO) y Syslinux (BIOS)
-# de Deb4me (ISO live) con opciones claras: probar (mínimo/estándar), modo seguro
-# y persistencia. Sin instalador al disco: la instalación la hace Debian oficial.
+# de Deb4me (ISO live) con opciones claras: probar (mínimo/estándar) y modo
+# seguro. Sin persistencia y sin instalador al disco: ISO solo para usar en vivo
+# en equipos antiguos o de bajos recursos.
 # Uso: generar_menu.sh <directorio_binary> [nombre_iso]
 
 set -euo pipefail
@@ -51,10 +52,6 @@ menuentry 'Modo seguro (nomodeset, perfil mínimo) [deb4me / deb4me]' {
     linux  $KERNEL $COMMON deb4me.profile=minimo nomodeset
     initrd $INITRD
 }
-menuentry 'Persistencia — guardar cambios en USB (conserva perfil) [deb4me / deb4me]' {
-    linux  $KERNEL $COMMON persistence
-    initrd $INITRD
-}
 EOF
 
 # loopback.cfg: mismo menú sin 'search' (lo usa GRUB desde ISO en Ventoy/QEMU)
@@ -86,11 +83,6 @@ LABEL seguro
     MENU LABEL Modo seguro (nomodeset, perfil minimo)
     KERNEL $KERNEL
     APPEND initrd=$INITRD $COMMON deb4me.profile=minimo nomodeset
-
-LABEL persistencia
-    MENU LABEL Persistencia - guardar cambios en USB (conserva perfil)
-    KERNEL $KERNEL
-    APPEND initrd=$INITRD $COMMON persistence
 EOF
 
 printf '[deb4me] Menús de arranque escritos en %s\n' "$BIN_DIR"

@@ -107,9 +107,8 @@ deb4me-wifi --conectar "NOMBRE_RED"
 - Para una **red oculta**, escribe su SSID en el buscador o elige la opción de
   SSID manual.
 - Redes abiertas: se conecta sin contraseña.
-- Se guarda la conexión en NetworkManager. Con persistencia completa
-  (`/ union`) la contraseña WiFi y la conexión sobreviven al reinicio; sin
-  persistencia tendrás que conectar de nuevo en cada arranque.
+- Se guarda la conexión en NetworkManager durante la sesión. La ISO es solo
+  live: al reiniciar tendrás que conectar de nuevo.
 
 ### Comandos manuales con nmcli
 
@@ -162,7 +161,7 @@ nmcli device status
 ip -brief addr
 ```
 
-## 6. Consejos para PC real y persistencia
+## 6. Consejos para PC real
 
 - Arranca primero con **1. Probar Deb4me — Mínimo** y ejecuta
   `deb4me-wifi --diagnostico` antes de tocar nada.
@@ -172,9 +171,6 @@ ip -brief addr
   capturas/logs. NetworkManager las guarda en
   `/etc/NetworkManager/system-connections/` (permisos de root), que la auditoría
   de la ISO excluye del squashfs.
-- Para conservar la conexión WiFi y la contraseña entre reinicios, usa
-  persistencia completa `/ union` (ver `~/GUIA-DE-INICIO.md`, sección
-  «Persistencia en USB»).
 - Si el WiFi funciona en una VM pero no en el PC real, revisa en este orden:
   firmware (`dmesg`), `rfkill`/interruptor físico, módulo del kernel y modelo
   exacto de la tarjeta (`lspci -nn` / `lsusb`).

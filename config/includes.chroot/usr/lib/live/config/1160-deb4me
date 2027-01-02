@@ -8,9 +8,8 @@ APLICAR="$DEB4ME_BASE/herramientas/aplicar-perfil.sh"
 
 CMDLINE="$(cat /proc/cmdline 2>/dev/null || true)"
 
-# Perfil: si el arranque no lo fuerza, se conserva el último guardado en
-# /etc/deb4me/profile (con persistencia completa / union se respeta el perfil
-# elegido con deb4me-perfil). En un arranque limpio ese archivo trae minimo.
+# Perfil: si el arranque no lo fuerza, se usa el guardado en
+# /etc/deb4me/profile (en un arranque limpio ese archivo trae minimo).
 perfil=""
 if [ -r /etc/deb4me/profile ]; then
     perfil="$(sed -n 's/^DEB4ME_PROFILE=//p' /etc/deb4me/profile 2>/dev/null | tail -1)"
@@ -39,8 +38,7 @@ fi
 
 # Credenciales iniciales en live: usuario deb4me / contraseña deb4me.
 # Solo se fija si sigue la contraseña por defecto de live-config ("live") o está
-# bloqueada. Con persistencia completa (/ union) se respeta la contraseña que el
-# usuario haya cambiado con passwd.
+# bloqueada. En live sin persistencia la contraseña vuelve a la inicial al reiniciar.
 if id deb4me >/dev/null 2>&1; then
     HASH_DEB4ME="$(getent shadow deb4me 2>/dev/null | cut -d: -f2)"
     case "$HASH_DEB4ME" in
@@ -48,23 +46,8 @@ if id deb4me >/dev/null 2>&1; then
             echo 'deb4me:deb4me' | chpasswd 2>/dev/null || true
             ;;
     esac
-    # Añadir a sudo si hace falta (algunos arranques/persistencia pueden perder grupo)
+    # Añadir a sudo si hace falta
     usermod -aG sudo deb4me 2>/dev/null || true
-fi
-
-# Estado de persistencia para avisar en la sesión si se pidió y no se encontró.
-mkdir -p /run/deb4me 2>/dev/null || true
-PERSIST_SOLICITADA=0
-case " $CMDLINE " in
-    *" persistence "*) PERSIST_SOLICITADA=1 ;;
-esac
-if [ "$PERSIST_SOLICITADA" -eq 1 ]; then
-    if grep -qs '/run/live/persistence' /proc/mounts 2>/dev/null; then
-        printf 'activa\n' > /run/deb4me/persistencia 2>/dev/null || true
-    else
-        printf 'fallida\n' > /run/deb4me/persistencia 2>/dev/null || true
-        printf '[deb4me] AVISO: se pidió persistencia pero no se encontró un medio de persistencia válido.\n' >&2
-    fi
 fi
 
 # Teclado desde la línea de arranque (deb4me.kbd=us|es|...)
@@ -84,8 +67,7 @@ fi
 # de la configuración de Debian/lightdm.
 LIGHTDM=/etc/lightdm/lightdm.conf
 mkdir -p /etc/lightdm
-# Solo se crea si falta o está incompleto; con persistencia completa se respetan
-# los cambios del usuario (p. ej. desactivar el autologin).
+# Solo se crea si falta o está incompleto.
 if [ ! -s "$LIGHTDM" ] || ! grep -q '^user-session=' "$LIGHTDM" 2>/dev/null; then
     cat > "$LIGHTDM" <<'EOF'
 [LightDM]

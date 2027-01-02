@@ -17,7 +17,7 @@ La misma ISO incluye dos perfiles elegibles en el menú de arranque y cambiables
 - **`minimo` (equipos antiguos / bajos recursos):** `xterm` en lugar de Alacritty, sonido con ALSA (sin PulseAudio), red gestionada con `nmcli` y **sin OpenGL**. Menos carga y máxima compatibilidad en hardware modesto o antiguo.
 - **`estandar` (uso general / equipos modernos):** terminal `Alacritty`, PulseAudio y NetworkManager, manteniendo una base liviana sin GNOME ni KDE.
 
-En ambos perfiles el gestor de ventanas, los atajos, la terminal (`zsh`), el editor (`micro`) y las herramientas son **los mismos**: lo que cambia es cuánto pide al hardware, no lo que tienes que aprender ni recordar. Puedes arrancar cualquiera en vivo desde un USB (o USB con persistencia) y probarlo sin tocar el disco.
+En ambos perfiles el gestor de ventanas, los atajos, la terminal (`zsh`), el editor (`micro`) y las herramientas son **los mismos**: lo que cambia es cuánto pide al hardware, no lo que tienes que aprender ni recordar. Puedes arrancar cualquiera en vivo desde un USB y probarlo sin tocar el disco.
 
 ### 2. Atajos y multifunción simple
 
@@ -33,7 +33,7 @@ Tu sistema no depende de ajustes manuales que se olvidan: vive en **archivos de 
 
 - **Tu configuración común en un sitio, los matices del hardware aparte:** lo personal (alias de zsh, atajos de i3, `micro`, fondos, scripts en `~/bin`) va en `perfiles/common/`; solo lo que cambia según el equipo va en `perfiles/minimo/` o `perfiles/estandar/`. Ajustas en `common` y todos los perfiles heredan tu personalización.
 - **Dos formas de llevarlo a un equipo:**
-  1. **USB en vivo o con persistencia:** arrancas el PC, pruebas *Estándar* o *Mínimo* y decides sin instalar.
+  1. **USB en vivo:** arrancas el PC, pruebas *Estándar* o *Mínimo* y decides sin instalar.
   2. **Replicar sobre una Debian 13 ya instalada (opcional):** `replicar.sh` aplica el perfil **sin formatear ni tocar particiones, Samba, GRUB ni el shell del usuario**, con simulación `--dry-run` previa y copia de seguridad automática de lo que sobrescribe en `/var/backups/deb4me-<fecha>/`. No instala `live-boot`/`live-config` ni servicios de la ISO.
 - **Tuyo y seguro de subir a tu repo:** al ser texto plano en git, puedes mantener tu propia rama o fork con tus alias, atajos y scripts. Para evitar publicar por descuido contraseñas o datos personales al hacer `push`, incluye un escáner y hooks de git que lo bloquean antes de salir (ver más abajo).
 
@@ -41,9 +41,10 @@ Tu sistema no depende de ajustes manuales que se olvidan: vive en **archivos de 
 
 - **Base Debian estable**, sin derivados, sin GNOME/KDE, sin Wayland, sin dconf.
 - **Todo en archivos de texto**: `/etc`, `/etc/skel`, `~/.config`, `~/.zshrc`.
-- **Selector de arranque live** con 4 opciones claras: *Probar — Mínimo (equipos antiguos, por defecto)*,
-  *Probar — Estándar liviano*, *Modo seguro (nomodeset, perfil mínimo)* y *Persistencia en USB*.
-  Sin instalador al disco: la ISO es para probar/usar en vivo.
+- **Selector de arranque live** con 3 opciones claras: *Probar — Mínimo (equipos antiguos, por defecto)*,
+  *Probar — Estándar liviano* y *Modo seguro (nomodeset, perfil mínimo)*.
+  Sin persistencia ni instalador al disco: la ISO es solo para probar/usar en vivo
+  en equipos antiguos o de bajos recursos; los cambios se pierden al reiniciar.
 - **STK sin parchear** como gestor general, accesible vía wrapper y atajos de i3.
 - **zsh sin Oh My Zsh**, con opciones *shell4me*, `compinit`, zoxide y **Starship**.
 - **micro** como editor por defecto en todo el sistema.
@@ -51,7 +52,7 @@ Tu sistema no depende de ajustes manuales que se olvidan: vive en **archivos de 
   guía de bienvenida en el primer arranque live.
 - **Configuración guiada** (`deb4me-config-instalacion`, `Win + c`): idioma/teclado, red,
   atajos, gestor de archivos (Thunar, PCManFM o ranger), navegador y fondos de pantalla.
-  En live los cambios se conservan solo con persistencia USB. Usuario live `deb4me` y contraseña inicial `deb4me` (se muestra en el menú de arranque y la bienvenida; cámbiala con `passwd`).
+  En live los cambios se pierden al reiniciar. Usuario live `deb4me` y contraseña inicial `deb4me` (se muestra en el menú de arranque y la bienvenida; cámbiala con `passwd`).
 - **WiFi real desde la ISO**: firmware de las tarjetas más comunes en `non-free-firmware`
   (Intel, Realtek, Atheros, Broadcom, MediaTek, Marvell/Libertas, TI) y asistente
   `deb4me-wifi` con diagnóstico de `rfkill`, driver, firmware y conexión guiada
@@ -61,7 +62,6 @@ Tu sistema no depende de ajustes manuales que se olvidan: vive en **archivos de 
   selector `wp`/`wallpaper` con vista previa; permite añadir imágenes propias con
   `wp --add RUTA` y elegirlas junto al pack.
 - **Guía de iniciación** (`bienvenida`) en el primer arranque de la ISO.
-- **Persistencia USB guiada**: `deb4me-persistencia` diagnostica por qué falló la persistencia y prepara un USB (partición ext4 `persistence` + `persistence.conf` con `/ union`) sin borrar la ISO si hay espacio libre; disponible desde la bienvenida y desde el aviso de sesión.
 - **Barra de estado**: base `i3bar + i3status` siempre disponible; `i3blocks` y `polybar`
   quedan como extras opcionales instalables con conexión a Internet.
 
@@ -81,7 +81,7 @@ perfiles/                   Fuente de verdad de la configuración
   estandar/                 Alacritty + PulseAudio + NetworkManager
   minimo/                   xterm + ALSA + nmcli (sin OpenGL)
 herramientas/               atajos, bienvenida, deb4me-session, deb4me-config-instalacion,
-                            deb4me-wifi, deb4me-persistencia, stk, replicar, wallpaper, ...
+                            deb4me-wifi, stk, replicar, wallpaper, ...
 vendor/stk/                 Copia de STK v7.2.5 (sin parchear) para builds reproducibles
 docs/                       GUIA-DE-INICIO, WIFI, ATAJOS, CONFIGURACION, ARQUITECTURA
 tests/                      validar.sh (comprobaciones sin construir ISO), revisar-iso.sh,

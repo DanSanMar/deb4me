@@ -122,6 +122,10 @@ install -m 644 "$REPO/docs/GUIA-DE-INICIO.md" \
     "$BUILD_DIR/config/includes.chroot/etc/skel/GUIA-DE-INICIO.md"
 install -m 644 "$REPO/docs/WIFI.md" \
     "$BUILD_DIR/config/includes.chroot/etc/skel/WIFI.md"
+# Copia del sistema de las guías (ruta que usan bienvenida, atajos, deb4me-guias y deb4me-wifi)
+mkdir -p "$BUILD_DIR/config/includes.chroot/usr/local/share/doc/deb4me"
+install -m 644 "$REPO"/docs/*.md \
+    "$BUILD_DIR/config/includes.chroot/usr/local/share/doc/deb4me/"
 
 DEST="$BUILD_DIR/config/includes.chroot/usr/local/share/deb4me"
 mkdir -p "$DEST"
